@@ -69,7 +69,7 @@ label{font-size:14px;font-weight:600}
 <body>
 <header>
   <h1>Footnote <span>form</span> check</h1>
-  <p>Paste footnotes from Word and each possible form issue gets marked with a short note. These are prompts for your judgment, not rulings: it checks form only, never whether a source supports the claim.</p>
+  <p>Paste footnotes from Word and each possible form issue gets marked with a short note, including North Carolina Law Review house rules. These are prompts for your judgment, not rulings: it checks form only, never whether a source supports the claim. Each note names the rule to look up.</p>
 </header>
 <main>
   <section class="panel" aria-label="Footnotes to check">
@@ -92,7 +92,7 @@ label{font-size:14px;font-weight:600}
 
     <details id="rules">
       <summary>Checks and your own rules</summary>
-      <p class="note">High-confidence checks are mechanical form points. Medium ones depend more on context and misfire more. Untick any check that gets in your way. Switches and your rules are saved in this browser only; use Copy to send them to Claude to build in for good.</p>
+      <p class="note">High-confidence checks are mechanical form points. Medium ones depend more on context and misfire more. Checks marked NCLR come from the Volume 104 Style Guide and Bluebook Supplement; switch them off for other journals. Untick any check that gets in your way. Switches and your rules are saved in this browser only; use Copy to send them to Claude to build in for good.</p>
       <div id="ruleList"></div>
       <h2 style="margin-top:22px">Add a rule</h2>
       <form class="f" id="addForm" autocomplete="off">
@@ -127,17 +127,19 @@ const REP_TYPE = {};
 for (const g in REP_GROUPS) for (const r of REP_GROUPS[g]) REP_TYPE[r] = g;
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const REP = Object.keys(REP_TYPE).sort((a, b) => b.length - a.length).map(esc).join('|');
-const FULL_RE = new RegExp(`(?<![\\w.§])(\\d{1,4})\\s+(${REP})\\s+(\\d{1,5})(?![\\w.]*\\s+at\\b)(?![A-Za-z])((?:,\\s*(?:at\\s+|pp?\\.\\s*)?\\d[\\d\\u2013\\u2014-]*(?:\\s*nn?\\.\\s*\\d+(?:[\\u2013-]\\d+)?)?)*)`, 'g');
+const FULL_RE = new RegExp(`(?<![\\w.§])(\\d{1,4})\\s+(${REP})\\s+(\\d{1,5})(?![\\w.]*\\s+at\\b)(?![A-Za-z])((?:,\\s*(?:at\\s+|pp?\\.\\s*)?\\d[\\d\\u2013\\u2014-]*(?![\\d\\u2013\\u2014-])(?!\\s+(?:${REP})\\s+\\d)(?:\\s*nn?\\.\\s*\\d+(?:[\\u2013-]\\d+)?)?)*)`, 'g');
 const SHORT_RE = new RegExp(`(?<![\\w.§])(\\d{1,4})\\s+(${REP})\\s+at\\s+(\\*?\\d+)`, 'g');
 const WL_RE = /(\d{4})\s+WL\s+(\d+)(\s*,?\s*at\s+\*\d+)?/g;
 const STAT_RE = /\b\d+\s+(?:U\.S\.C|C\.F\.R)\.|N\.C\. Gen\. Stat\./g;
 
 const SIGNALS = [
-  ['see generally', 10], ['see also', 4], ['but see', 8], ['but cf.', 9], ['see, e.g.,', 3],
+  ['see generally', 10], ['see also', 4], ['but see', 8], ['but cf.', 9], ['see, e.g.,', 3], ['contrast', 6.5],
   ['see e.g.', 3], ['see, e.g.', 3], ['e.g.,', 1], ['e.g.', 1], ['see', 3], ['cf.', 5], ['compare', 6], ['contra', 7], ['accord', 2]
 ];
-const SIG_RE = /^(see generally|see also|but see|but cf\.|see,? e\.g\.,?|e\.g\.,?|see|cf\.|compare|contra|accord)(,?)(?=\s)/i;
-const CAT = r => r <= 5 ? 'support' : r === 6 ? 'comparison' : r <= 9 ? 'contradiction' : 'background';
+const SIG_RE = /^(see generally|see also|but see|but cf\.|see,? e\.g\.,?|e\.g\.,?|see|cf\.|compare|contrast|contra|accord)(,?)(?=\s)/i;
+const CAT = r => r <= 5 ? 'support' : r < 7 ? 'comparison' : r <= 9 ? 'contradiction' : 'background';
+const normSig = raw => raw.toLowerCase().replace(/,$/, '').replace(/^see,? e\.g\.,?$/, 'see, e.g.,').replace(/^e\.g\.,?$/, 'e.g.,');
+const NEEDS_PAREN = new Set(['cf.', 'compare', 'contrast', 'contra', 'but see', 'but cf.', 'see generally']);
 const ABBR_LOWER = new Set(['id', 'al', 'e.g', 'cf', 'n', 'nn', 'no', 'v', 'ed', 'eds', 'rev', 'supp', 'stat', 'app', 'art', 'cl', 'pt', 'ch', 'etc', 'p', 'pp', 'i.e', 'cert', 'reh\'g', 'aff\'d', 'rev\'d', 'vol', 'sec', 'mem', 'trans', 'ann', 'gen', 'dist', 'cir', 'ct', 'cong', 'sess']);
 
 function italicFrac(note, s, e) {
@@ -199,6 +201,12 @@ function prepare(notes) {
       const end = m.index + m[0].length;
       info.full.push({ s: m.index, e: end, vol: m[1], rep, page: +m[3], pin: m[4] || '', pinS: m.index + m[0].length - (m[4] || '').length, type: REP_TYPE[m[2]], parens: readParens(t, end), top: depth[m.index] === 0 });
     }
+    // parallel cites: "340 N.C. 264, 298, 457 S.E.2d 841, 861 (1995)"
+    for (let k = 0; k < info.full.length - 1; k++) {
+      const a = info.full[k], b = info.full[k + 1];
+      if (/^,\s*$/.test(t.slice(a.e, b.s))) { a.parallelFirst = true; a.parens = b.parens; b.parallelOf = a; }
+    }
+    for (const f of info.full) if (!f.parallelOf && /N\.C\.(?: App\.)? _{2,},(?:\s*_{2,},)?\s*$/.test(t.slice(Math.max(0, f.s - 30), f.s))) f.parallelOf = { rep: 'N.C.', type: 'state', blank: true };
     SHORT_RE.lastIndex = 0;
     while ((m = SHORT_RE.exec(t))) info.short.push({ s: m.index, e: m.index + m[0].length, vol: m[1], rep: m[2].replace('\u2019', "'"), pin: m[3], top: depth[m.index] === 0 });
     WL_RE.lastIndex = 0;
@@ -209,13 +217,23 @@ function prepare(notes) {
       c.content = sm ? c.p + sm[0].length + (t.slice(c.p + sm[0].length).match(/^\s*/)[0].length) : c.p;
       c.signal = !!sm;
     }
+    let cur = '';
+    info.clauses.forEach((c, k) => {
+      const g = info.signals.find(x => x.s === c.p);
+      if (g) cur = normSig(g.raw); else if (c.type !== 'semi') cur = '';
+      c.sig = cur;
+      c.end = k + 1 < info.clauses.length ? info.clauses[k + 1].p : t.length;
+    });
     // count top-level authorities for the "Id." rule
     let count = 0;
-    count += info.full.filter(x => x.top).length + info.short.filter(x => x.top).length + info.wl.filter(x => x.top).length;
+    count += info.full.filter(x => x.top && !x.parallelOf).length + info.short.filter(x => x.top).length + info.wl.filter(x => x.top).length;
     STAT_RE.lastIndex = 0; while ((m = STAT_RE.exec(t))) if (depth[m.index] === 0) count++;
     const idm = t.match(/(?:^|[\s;])(Id|id)\./g); if (idm) count += idm.length;
     const sup = t.match(/\bsupra note/g); if (sup) count += sup.length;
     info.authorities = count;
+    info.procOnly = /^(?:(?:see|cf\.)\s+)?(?:Fed\.|N\.C\.|[A-Z][a-z]{1,5}\.)\s*R\.\s*(?:Civ|Crim|App)\.\s*P\.\s*[\w().]+\.?$/i.test(t.trim());
+    info.crossOnly = /^(?:see(?:\s+also|\s+generally)?\s+)?(?:supra|infra)\s+(?:Parts?|Sections?|Subsections?|notes?|text)\b/i.test(t.trim()) && !/,\s*supra/.test(t);
+    info.ncParallel = info.full.some(f => f.parallelFirst && /^N\.C\./.test(f.rep));
     info.idx = idx;
     return info;
   });
@@ -224,6 +242,7 @@ function prepare(notes) {
 const RULES = [
   {
     id: 'v-form', name: 'Case name "v." form', conf: 'High',
+    src: 'Bluebook R. 10.2.1',
     about: 'Case names use a lowercase "v." with a period, not "vs." or a bare "v".',
     run(note, ctx, add) {
       const t = note.t; let m;
@@ -235,6 +254,7 @@ const RULES = [
   },
   {
     id: 'reporter-spacing', name: 'Reporter and court abbreviation spacing', conf: 'High',
+    src: 'Bluebook R. 6.1(a); NCLR Supp. 6',
     about: 'Catches common typing slips in reporter and court abbreviations, like "F. 3d", "S.Ct." or "2nd Cir.".',
     run(note, ctx, add) {
       const fixes = [
@@ -260,6 +280,7 @@ const RULES = [
   },
   {
     id: 'section-symbol', name: 'Section symbol', conf: 'High',
+    src: 'Bluebook R. 3.3; NCLR Supp. 3.3, 6',
     about: 'A space follows "§". U.S.C. and C.F.R. cites put "§" before the section number rather than "sec." or nothing.',
     run(note, ctx, add) {
       const t = note.t; let m;
@@ -274,6 +295,7 @@ const RULES = [
   },
   {
     id: 'multi-section', name: '"§§" for more than one section', conf: 'Medium',
+    src: 'Bluebook R. 3.3',
     about: 'Citing two or more sections takes "§§". Only checks a section followed by an en dash, a comma and another number, or "and"/"to" and a number. Hyphens are left alone because many state sections contain them.',
     run(note, ctx, add) {
       const t = note.t; let m;
@@ -286,6 +308,7 @@ const RULES = [
   },
   {
     id: 'id-form', name: '"Id." form', conf: 'High',
+    src: 'Bluebook R. 4.1; NCLR Supp. 4.1',
     about: '"Id." takes a period, has no comma before "at", uses no "p." for pages, is capitalized only when it opens a citation sentence, and needs a source to point back to.',
     run(note, ctx, add) {
       const t = note.t, info = ctx.info; let m;
@@ -311,6 +334,7 @@ const RULES = [
   },
   {
     id: 'supra-form', name: '"supra" and "infra" form', conf: 'High',
+    src: 'Bluebook R. 4.2; NCLR Supp. 4.2',
     about: '"supra note 12" has no comma after supra, spells out "note", points backward (infra points forward), and is not used for cases or statutes.',
     run(note, ctx, add) {
       const t = note.t; let m;
@@ -335,6 +359,7 @@ const RULES = [
   },
   {
     id: 'signal-form', name: 'Signal capitalization and commas', conf: 'High',
+    src: 'Bluebook R. 1.2–1.3',
     about: 'A signal that opens a citation sentence is capitalized; one after a semicolon is lowercase. Only "e.g." takes a comma ("See, e.g.,").',
     run(note, ctx, add) {
       for (const g of ctx.info.signals) {
@@ -351,14 +376,15 @@ const RULES = [
   },
   {
     id: 'signal-order', name: 'Signal order within a citation sentence', conf: 'Medium',
-    about: 'In one citation sentence, signals run: no signal, e.g., accord, see, see also, cf. Then compare; then contra, but see, but cf.; then see generally. Signals of different kinds go in separate sentences.',
+    about: 'Within a citation sentence, signals follow the order in Rule 1.3 (support, then comparison, then contradiction, then background), kinds change only with a new sentence, and the same signal is not repeated after a semicolon.', src: 'Bluebook R. 1.3; NCLR Supp. 1.3–1.4',
     run(note, ctx, add) {
       let last = null;
       for (const g of ctx.info.signals) {
         const low = g.raw.toLowerCase().replace(/,$/, '');
         const r = (SIGNALS.find(([k]) => low === k || low === k.replace(/,$/, '')) || [, 0])[1];
         if (g.type !== 'semi') { last = { r, raw: g.raw }; continue; }
-        if (last && CAT(r) !== CAT(last.r)) add(g.s, g.e, `"${g.raw.trim()}" is a ${CAT(r)} signal and "${last.raw.trim()}" is a ${CAT(last.r)} signal. Different kinds usually go in separate citation sentences.`);
+        if (last && normSig(g.raw) === normSig(last.raw)) add(g.s, g.e, `"${g.raw.trim()}" repeats the signal already in force. Sources after a semicolon carry the earlier signal, so it can be dropped.`);
+        else if (last && CAT(r) !== CAT(last.r)) add(g.s, g.e, `"${g.raw.trim()}" is a ${CAT(r)} signal and "${last.raw.trim()}" is a ${CAT(last.r)} signal. Different kinds usually go in separate citation sentences.`);
         else if (last && r < last.r) add(g.s, g.e, `"${g.raw.trim()}" usually comes before "${last.raw.trim()}" in a citation sentence.`);
         last = { r, raw: g.raw };
       }
@@ -366,6 +392,7 @@ const RULES = [
   },
   {
     id: 'pin-form', name: 'Pin cite form', conf: 'High',
+    src: 'Bluebook R. 3.2; NCLR Supp. 3.2',
     about: 'In a full case cite the pin follows the first page after a comma, with no "at", "p." or "pp."; ranges drop repeated digits but keep the last two (247\u201350); the pin can\'t come before the first page.',
     run(note, ctx, add) {
       for (const f of ctx.info.full) {
@@ -389,40 +416,49 @@ const RULES = [
   },
   {
     id: 'pin-missing', name: 'Missing pin cite', conf: 'Medium',
-    about: 'Flags a full case cite with no pin page. Fine to ignore when you mean the whole case.',
+    about: 'Flags a full case cite with no pin page. Skips "see generally" and passim cites.', src: 'NCLR Supp. 3.2',
     run(note, ctx, add) {
-      for (const f of ctx.info.full) if (!f.pin) add(f.s, f.pinS, 'No pin cite. If you rely on a particular page, add it.');
+      for (const f of ctx.info.full) {
+        if (f.pin) continue;
+        const c = clauseAt(ctx.info, f.s);
+        if (c.sig === 'see generally' || /\bpassim\b/.test(note.t.slice(f.e, c.end))) continue;
+        if (/\b(Brief|Petition|Motion|Memorandum|Transcript|Complaint|Record|Reply)\b/.test(note.t.slice(c.p, f.s))) continue;
+        add(f.s, f.pinS, 'No pin cite. NCLR wants one for every authority except a "see generally" cite, a passim cite, or the cite right after a case name\'s first appearance in text.');
+      }
     }
   },
   {
     id: 'date-paren', name: 'Court and year parenthetical', conf: 'High',
+    src: 'Bluebook R. 10.4–10.5',
     about: 'A full case cite ends in a parenthetical with the year. Federal court-of-appeals, district court and regional reporters also name the court; Supreme Court reporters give the year alone.',
     run(note, ctx, add) {
       for (const f of ctx.info.full) {
+        if (f.parallelFirst) continue;
         const ps = f.parens;
         const di = ps.findIndex(p => hasYear(p.inner));
         if (di < 0) { add(f.s, f.e, 'No year parenthetical found after this cite.'); continue; }
         const d = ps[di];
-        if (di > 0 && ps.slice(0, di).some(p => !hasYear(p.inner))) add(ps[0].s, ps[0].e, 'This parenthetical sits before the court-and-year parenthetical. Explanatory parentheticals go after it.');
+        if (di > 0 && ps.slice(0, di).some(p => !hasYear(p.inner))) add(ps[0].s, ps[0].e, 'This parenthetical sits before the court-and-year parenthetical, which comes first.');
         const inner = d.inner.trim();
         const yearOnly = /^((Jan|Feb|Mar|Apr|May|June|July|Aug|Sept|Oct|Nov|Dec)\.?\s+\d{1,2},\s+)?\d{4}$/.test(inner);
-        if ((f.type === 'fed' || f.type === 'reg') && yearOnly) add(d.s, d.e, 'This reporter covers many courts, so the parenthetical should name the court, like "(4th Cir. 2020)".');
+        if ((f.type === 'fed' || f.type === 'reg') && yearOnly && !(f.parallelOf && f.parallelOf.type === 'state')) add(d.s, d.e, 'This reporter covers many courts, so the parenthetical should name the court, like "(4th Cir. 2020)".');
         if (f.type === 'scotus' && /^(U\.S\.|S\. ?Ct\.|Sup\. Ct\.)\s/.test(inner)) add(d.s, d.e, 'For a Supreme Court reporter, the parenthetical is just the year.');
       }
     }
   },
   {
     id: 'paren-words', name: 'Dates and courts inside parentheticals', conf: 'High',
-    about: 'Inside citation parentheticals, months are abbreviated (Jan., Feb., Sept., but May, June, July in full) and "Circuit" is "Cir."',
+    src: 'Bluebook months table; NCLR Supp. p. 12',
+    about: 'Inside citation parentheticals, months are abbreviated (Jan., Feb., Sep., with May, June and July in full) and "Circuit" is "Cir." The 22nd edition changed September to "Sep." (noted in the NCLR Supp.).',
     run(note, ctx, add) {
       const t = note.t; let m;
       const re = /\(([^()]*\b(1[6-9]|20)\d{2}\b[^()]*)\)/g;
       while ((m = re.exec(t))) {
         const base = m.index + 1, inner = m[1];
         let k;
-        const mon = /\b(January|February|March|April|August|September|October|November|December|Sep\.(?!t)|Jun\.|Jul\.)/g;
+        const mon = /\b(January|February|March|April|August|September|October|November|December|Sept\.|Jun\.|Jul\.)/g;
         while ((k = mon.exec(inner))) {
-          const fix = { January: 'Jan.', February: 'Feb.', March: 'Mar.', April: 'Apr.', August: 'Aug.', September: 'Sept.', October: 'Oct.', November: 'Nov.', December: 'Dec.', 'Sep.': 'Sept.', 'Jun.': 'June', 'Jul.': 'July' }[k[1]];
+          const fix = { January: 'Jan.', February: 'Feb.', March: 'Mar.', April: 'Apr.', August: 'Aug.', September: 'Sep.', October: 'Oct.', November: 'Nov.', December: 'Dec.', 'Sept.': 'Sep.', 'Jun.': 'June', 'Jul.': 'July' }[k[1]];
           add(base + k.index, base + k.index + k[1].length, `In a citation date, write "${fix}".`);
         }
         const cir = /\b(\d+(?:st|nd|rd|th)|First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth|Eleventh)\s+Circuit\b/g;
@@ -432,6 +468,7 @@ const RULES = [
   },
   {
     id: 'westlaw', name: 'Westlaw cites', conf: 'High',
+    src: 'Bluebook R. 10.8.1; NCLR Supp. 10.8',
     about: 'A Westlaw cite has a comma before "at *", and its parenthetical gives the court and the exact date. A docket number usually comes first.',
     run(note, ctx, add) {
       for (const w of ctx.info.wl) {
@@ -446,6 +483,7 @@ const RULES = [
   },
   {
     id: 'short-forms', name: 'Short forms and repeated full cites', conf: 'Medium',
+    src: 'Bluebook R. 10.9; NCLR Supp. p. 18',
     about: 'A short form like "392 U.S. at 21" needs a full cite in the same note or the five before it. A full cite repeated inside that window could be a short form. Only knows about the notes you pasted.',
     run(note, ctx, add) {
       for (const sh of ctx.info.short) {
@@ -461,6 +499,7 @@ const RULES = [
   },
   {
     id: 'end-period', name: 'Footnote ends with a period', conf: 'Medium',
+    src: 'Bluebook R. 1.1',
     about: 'Citation sentences end with a period.',
     run(note, ctx, add) {
       const t = note.t.replace(/\s+$/, '');
@@ -469,6 +508,7 @@ const RULES = [
   },
   {
     id: 'typeface', name: 'Italics for Id., supra and signals', conf: 'Medium',
+    src: 'Bluebook R. 2; NCLR Supp. 2',
     about: 'Law review footnotes italicize "Id.", "supra" and signals. Only runs when the text you pasted kept its italics.',
     needsItalics: true,
     run(note, ctx, add) {
@@ -480,8 +520,290 @@ const RULES = [
         if (italicFrac(note, g.s, g.s + word.length) < 0.5) add(g.s, g.s + word.length, `The signal "${word}" is usually italicized.`);
       }
     }
+  },
+  // ---------- NCLR house rules and other checks added Dec 2026 ----------
+  {
+    id: 'nclr-paren-needed', name: 'Signals that need an explanatory parenthetical', conf: 'Medium', nclr: true, src: 'NCLR Supp. 1.5',
+    about: 'NCLR requires an explanatory parenthetical for every source introduced by any signal other than no signal, see, see also, see, e.g., or accord. That covers cf., compare, contrast, contra, but see, but cf. and see generally, and the requirement carries to later sources in the same signal.',
+    run(note, ctx, add) {
+      const t = note.t;
+      for (const c of ctx.info.clauses) {
+        if (!NEEDS_PAREN.has(c.sig)) continue;
+        const body = t.slice(c.content, c.end);
+        if (!body.trim() || /^(supra|infra)\b/.test(body)) continue;
+        const ps = topParens(t, c.content, c.end);
+        if (ps.some(p => p.cls === 12 || p.cls === 13)) continue;
+        add(c.p, Math.min(c.end, c.content + 40), `"${c.sig}" needs an explanatory parenthetical under NCLR policy, and none was found for this source.`);
+      }
+    }
+  },
+  {
+    id: 'paren-order', name: 'Order of parentheticals', conf: 'Medium', src: 'Bluebook R. 1.5(b); NCLR Supp. 1.5, 10.6',
+    about: 'Back-to-back parentheticals follow a fixed order: date, weight (en banc, per curiam), separate opinions, alteration in original, emphasis added, omissions, quoting, citing, then the explanatory parenthetical. Parentheticals it does not recognize are skipped.',
+    run(note, ctx, add) {
+      for (const chain of parenChains(note.t)) {
+        let max = -1, maxP = null;
+        for (const p of chain) {
+          if (p.cls == null) continue;
+          if (p.cls < max && p.cls !== 0) add(p.s, p.e, `This parenthetical usually comes before the (${maxP.inner.slice(0, 30)}${maxP.inner.length > 30 ? '…' : ''}) one.`);
+          if (p.cls > max) { max = p.cls; maxP = p; }
+        }
+      }
+    }
+  },
+  {
+    id: 'paren-capital', name: 'Explanatory parenthetical starts lowercase', conf: 'High', src: 'Bluebook R. 1.5(a)',
+    about: 'A parenthetical that does not quote a full sentence starts with a lowercase word, usually a present participle ("holding", "arguing").',
+    run(note, ctx, add) {
+      const re = /\((Holding|Finding|Arguing|Explaining|Noting|Stating|Concluding|Reasoning|Discussing|Describing|Rejecting|Recognizing|Observing|Emphasizing|Suggesting|Upholding|Affirming|Reversing|Analyzing|Addressing|Applying|Declining|Acknowledging|Asserting|Determining|Interpreting|Providing|Requiring|Permitting|Allowing|Considering|Examining|Criticizing|Detailing|Indicating|Characterizing|Defining|Identifying|Listing|Outlining|Questioning)\b/g;
+      let m; while ((m = re.exec(note.t))) add(m.index + 1, m.index + 1 + m[1].length, `Start this parenthetical lowercase: "${m[1].toLowerCase()}".`);
+    }
+  },
+  {
+    id: 'note-pin', name: 'Footnote pin cites (n. and nn.)', conf: 'High', src: 'Bluebook R. 3.2; NCLR Supp. 3.2',
+    about: 'No space between "n." and the footnote number, and "nn." when citing more than one footnote.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const sp = /(?<=\d\s)(nn?\.)\s+(\d)/g;
+      while ((m = sp.exec(t))) add(m.index, m.index + m[0].length, `No space after "${m[1]}".`);
+      const multi = /(?<=\d\s)n\.\s?\d+\s*(?:[\u2013\u2014-]|,|&|and)\s*\d+/g;
+      while ((m = multi.exec(t))) add(m.index, m.index + 2, 'More than one footnote takes "nn.".');
+    }
+  },
+  {
+    id: 'hyphen-range', name: 'En dash in page and note ranges', conf: 'High', nclr: true, src: 'NCLR Style Guide (dashes); NCLR Supp. 3.2',
+    about: 'Page, note and date ranges use an en dash (–), not a hyphen. Hyphens belong in hyphenated words and multipart statute or report numbers, so statute sections and docket numbers are skipped.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re1 = /\b(at|notes?|nn?\.|pp?\.)(\s*\*?)(\d+)-(\*?\d+)\b(?![-\u2013])/g;
+      while ((m = re1.exec(t))) { const s = m.index + m[1].length + m[2].length; add(s, s + m[3].length + 1 + m[4].length, 'Use an en dash (–) in this range, not a hyphen.'); }
+      const re2 = /(?<=\b\d{1,5},\s?)(\d{1,5})-(\d{1,5})\b(?![-\u2013:])/g;
+      while ((m = re2.exec(t))) {
+        const before = t.slice(Math.max(0, m.index - 25), m.index);
+        if (/(No\.|Nos\.|§|¶|Pub\. L\.|Doc\.|Rep\.)\s?[\w.-]*,?\s?$/.test(before)) continue;
+        if (+m[2] < +m[1] && m[2].length >= m[1].length) continue;
+        add(m.index, m.index + m[0].length, 'Use an en dash (–) in this page range, not a hyphen.');
+      }
+    }
+  },
+  {
+    id: 'never-forms', name: 'Forms NCLR never uses', conf: 'High', nclr: true, src: 'NCLR Supp. 3.2, 3.3, 18',
+    about: 'Catches "et seq.", "at" before a section or paragraph symbol, and "last visited" parentheticals, none of which NCLR uses.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const es = /\bet\.? seq\.?/g; while ((m = es.exec(t))) add(m.index, m.index + m[0].length, 'NCLR never uses "et seq." Cite the specific sections.');
+      const at = /\bat\s+(§|¶)/g; while ((m = at.exec(t))) add(m.index, m.index + m[0].length, `Drop "at" before "${m[1]}".`);
+      const lv = /\(last (visited|accessed|checked)[^)]*\)/gi; while ((m = lv.exec(t))) add(m.index, m.index + m[0].length, 'NCLR never uses a "last visited" parenthetical.');
+    }
+  },
+  {
+    id: 'section-start', name: 'Spell out "Section" at the start of a sentence', conf: 'Medium', nclr: true, src: 'NCLR Supp. 3.3',
+    about: 'In student pieces NCLR uses § and ¶ generally but spells out "Section" or "Paragraph" when it starts a footnote sentence. Professional pieces only need to be consistent.',
+    run(note, ctx, add) {
+      for (const c of ctx.info.clauses) if (c.type !== 'semi' && !c.signal && /^§|^¶/.test(note.t.slice(c.p))) add(c.p, c.p + 1, 'This sentence starts with a symbol. For student pieces, spell it out ("Section").');
+    }
+  },
+  {
+    id: 'hard-space', name: 'Hard space after § and ¶', conf: 'Medium', nclr: true, src: 'NCLR Style Guide (spacing); NCLR Supp. 6',
+    about: 'NCLR puts a nonbreaking (hard) space after § and ¶. Only runs when the pasted text contains at least one hard space, so it knows they survived the paste.',
+    run(note, ctx, add) {
+      if (!ctx.hasNbsp) return;
+      const re = /(§§?|¶¶?) (?=\S)/g; let m;
+      while ((m = re.exec(note.t))) add(m.index, m.index + m[0].length, `Use a hard space (Ctrl+Shift+Space, or Option+Space on a Mac) after "${m[1]}", not a regular one.`);
+    }
+  },
+  {
+    id: 'id-nclr', name: 'NCLR limits on "Id."', conf: 'Medium', nclr: true, src: 'NCLR Supp. 4.1',
+    about: 'NCLR does not use "Id." for a different rule of procedure (repeat the full rule cite), never uses it to point back to an internal cross-reference, and wants both pin cites when "Id." points to a North Carolina parallel cite with a new page.',
+    run(note, ctx, add) {
+      const t = note.t, prev = ctx.prev; if (!prev) return;
+      const c0 = ctx.info.clauses[0];
+      const m = /^(Id|id)\.(.*)/.exec(t.slice(c0.content));
+      if (!m) return;
+      const s = c0.content, e = s + 3, rest = m[2].trim();
+      if (prev.procOnly && rest && !/^\.?$/.test(rest)) add(s, e, `Note ${ctx.prevNum} cites a rule of procedure. NCLR repeats the full rule cite instead of using "Id." for a different rule.`);
+      if (prev.crossOnly) add(s, e, `Note ${ctx.prevNum} is an internal cross-reference, which "Id." can't point back to.`);
+      if (prev.ncParallel && /^at\s+\d/.test(rest) && !/S\.E\./.test(rest)) add(s, e + rest.length + 1, 'The note before cites a North Carolina case with parallel cites. When the page changes, NCLR wants both pins ("Id. at 185, 523 S.E.2d at 686").');
+    }
+  },
+  {
+    id: 'supra-nclr', name: 'supra pin cites and targets', conf: 'Medium', nclr: true, src: 'NCLR Supp. 4.2; NCLR Supp. p. 19',
+    about: 'A "Name, supra note N" cite gets a pin cite (newspapers excepted) and should point to the note with the full cite. Only checks targets among the notes you pasted.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /([A-Z][\w'\u2019.&-]+)[^,;()]*,\s*supra\s+note\s+(\d+)/g;
+      while ((m = re.exec(t))) {
+        const s = m.index + m[0].length - (`supra note ${m[2]}`).length, e = m.index + m[0].length;
+        const after = t.slice(e);
+        if (!/^\s*,\s*(at\s|¶|§|para)/.test(after) && !/^\s*(\[|\()/.test(after)) add(s, e, 'NCLR gives a supra cite a pin cite, even if it repeats the original one (newspapers are the exception).');
+        const target = ctx.noteByNum[+m[2]];
+        if (target && !target.t.includes(m[1].replace(/\.$/, ''))) add(s, e, `Note ${m[2]} doesn't mention "${m[1]}". A supra cite points to the note with the source's first full cite.`);
+      }
+    }
+  },
+  {
+    id: 'nc-parallel', name: 'North Carolina parallel cites', conf: 'High', nclr: true, src: 'NCLR Supp. 10.3',
+    about: 'NCLR requires parallel cites for published North Carolina appellate cases: the N.C. or N.C. App. reporter and the South Eastern Reporter.',
+    run(note, ctx, add) {
+      for (const f of ctx.info.full) {
+        if (/^N\.C\./.test(f.rep) && !f.parallelFirst && !f.parallelOf) add(f.s, f.e, 'North Carolina cases need a parallel South Eastern Reporter cite (S.E. or S.E.2d).');
+        if (/^S\.E\./.test(f.rep) && !f.parallelOf) {
+          const d = f.parens.find(p => hasYear(p.inner));
+          if (d && /^N\.C\./.test(d.inner.trim())) add(f.s, f.e, 'This looks like a North Carolina case. NCLR also wants the N.C. or N.C. App. reporter cite.');
+        }
+      }
+    }
+  },
+  {
+    id: 'scotus-blank', name: 'No blanks for Supreme Court cites', conf: 'High', nclr: true, src: 'NCLR Supp. 10.3',
+    about: 'NCLR never uses blanks in a U.S. Supreme Court cite. Until the U.S. Reports volume is officially out, cite the Supreme Court Reporter.',
+    run(note, ctx, add) {
+      const re = /(?:\b\d+|_{2,})\s+U\.S\.\s+_{2,}/g; let m;
+      while ((m = re.exec(note.t))) add(m.index, m.index + m[0].length, 'Use the S. Ct. cite instead of blanks for a Supreme Court case.');
+    }
+  },
+  {
+    id: 'state-of', name: '"State of" in case names', conf: 'Medium', nclr: true, src: 'NCLR Supp. 10.2; Bluebook R. 10.2.1',
+    about: 'Case names drop "State of", "Commonwealth of" and "People of". The state court\'s own cases use just "State" or "People"; elsewhere, use the state\'s name.',
+    run(note, ctx, add) {
+      const re = /\b(State|Commonwealth|People) of (?=[A-Z][a-z]+(?: [A-Z][a-z]+)? v\.|[A-Z][a-z]+(?: [A-Z][a-z]+)?,)/g; let m;
+      while ((m = re.exec(note.t))) {
+        const near = note.t.slice(Math.max(0, m.index - 4), m.index + m[0].length + 40);
+        if (/ v\. /.test(near)) add(m.index, m.index + m[0].length, `Drop "${m[0].trim()}" from the case name.`);
+      }
+    }
+  },
+  {
+    id: 'statute-nclr', name: 'Statute and session law details', conf: 'High', nclr: true, src: 'NCLR Supp. 12.3, 12.4, 13, T9',
+    about: 'NCLR leaves the publisher out of a code\'s date parenthetical, gives the full year in a North Carolina session law cite, abbreviates "General" as "Gen." in legislative cites, and adds a U.S.C.C.A.N. parallel to congressional reports.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const pub = /\((West|LexisNexis|Lexis|Westlaw|Michie|Thomson Reuters)\b[^()]*?(\d{4}|through)[^()]*\)/g;
+      while ((m = pub.exec(t))) add(m.index, m.index + m[0].length, 'NCLR leaves the publisher out of a code\'s date parenthetical: just the year.');
+      const sl = /\b(\d{2}) N\.C\. Sess\. Laws\b/g;
+      while ((m = sl.exec(t))) add(m.index, m.index + m[1].length, 'Give the full year here (for example, "2011 N.C. Sess. Laws").');
+      const ga = /\b(General Assembly|General Assemb\.|Gen\. Assembly)(?=,?[^;]{0,30}?Sess\.)/g;
+      while ((m = ga.exec(t))) add(m.index, m.index + m[0].length, 'In a legislative cite, write "Gen. Assemb."');
+      for (const c of ctx.info.clauses) {
+        const body = t.slice(c.p, c.end);
+        const r = /\b(H\.R\.|S\.)\s?Rep\.\s?No\./i.exec(body);
+        if (r && !/U\.S\.C\.C\.A\.N\./i.test(body)) add(c.p + r.index, c.p + r.index + r[0].length, 'NCLR wants a parallel U.S.C.C.A.N. cite for congressional reports.');
+      }
+    }
+  },
+  {
+    id: 'urls', name: 'URLs need a perma link', conf: 'High', nclr: true, src: 'NCLR Supp. 18',
+    about: 'Every URL in a citation gets a permanent link in brackets right after it, like [https://perma.cc/ABCD-1234].',
+    run(note, ctx, add) {
+      const t = note.t; const re = /https?:\/\/[^\s\]\)<>]+/g; let m;
+      while ((m = re.exec(t))) {
+        let url = m[0].replace(/[.,;:]+$/, '');
+        if (/^https?:\/\/(www\.)?perma\.cc\//i.test(url) || t[m.index - 1] === '[') continue;
+        const after = t.slice(m.index + url.length);
+        if (!/^\s*\[\s*https?:\/\/(www\.)?perma\.cc\//i.test(after)) add(m.index, m.index + url.length, 'No perma link in brackets after this URL.');
+      }
+    }
+  },
+  {
+    id: 'typography', name: 'Quotation marks, spaces, dashes and ellipses', conf: 'High', nclr: true, src: 'NCLR Style Guide (typography); Bluebook R. 5.3',
+    about: 'Curly quotation marks only, one space between words, no spaces around an em dash, ellipses written as spaced periods, and no ellipsis at the start of a quotation.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const dq = /"/g; while ((m = dq.exec(t))) add(m.index, m.index + 1, 'Straight quotation mark. NCLR uses curly ones (“ ”).');
+      const ds = / {2,}/g; while ((m = ds.exec(t))) add(m.index, m.index + m[0].length, 'Two spaces here. NCLR uses one.');
+      const em = /\s\u2014|\u2014\s/g; while ((m = em.exec(t))) add(m.index, m.index + 2, 'No space around an em dash.');
+      const el = /(?<!\.)\.\.\.(?!\.)|\u2026/g; while ((m = el.exec(t))) add(m.index, m.index + m[0].length, 'Write an ellipsis as spaced periods (". . .").');
+      const st = /[\u201c"]\s*\.\s?\.\s?\./g; while ((m = st.exec(t))) add(m.index, m.index + m[0].length, 'Don\'t start a quotation with an ellipsis. Bracket the first letter instead.');
+    }
+  },
+  {
+    id: 'en-dash-words', name: 'En dash between words', conf: 'Medium', nclr: true, src: 'NCLR Style Guide (dashes)',
+    about: 'En dashes are only for page, date and note ranges. A dash setting off words should be an em dash with no spaces.',
+    run(note, ctx, add) {
+      const re = /[A-Za-z,]\s+\u2013\s+[A-Za-z]/g; let m;
+      while ((m = re.exec(note.t))) add(m.index + 1, m.index + m[0].length - 1, 'This en dash sets off words. Use an em dash (—) with no spaces.');
+    }
+  },
+  {
+    id: 'percent', name: '"percent" after a numeral', conf: 'High', nclr: true, src: 'NCLR Supp. 6',
+    about: 'NCLR never pairs a numeral with the word "percent". Spell both out ("nine percent"), or use numerals with % where Rule 6 allows.',
+    run(note, ctx, add) {
+      const re = /\b\d[\d,.]*\s+percent\b/gi; let m;
+      while ((m = re.exec(note.t))) add(m.index, m.index + m[0].length, 'Write "nine percent" or "9%", not a numeral with "percent".');
+    }
+  },
+  {
+    id: 'contractions', name: 'Contractions outside quotations', conf: 'Medium', nclr: true, src: 'NCLR Style Guide (grammar)',
+    about: 'NCLR does not allow contractions in student writing. Text inside quotation marks is skipped.',
+    run(note, ctx, add) {
+      const t = note.t, inQ = quoteMask(t);
+      const re = /\b[A-Za-z]+n['\u2019]t\b|\b[A-Za-z]+['\u2019](?:re|ve|ll)\b|\b(?:it|that|there|here|what|who|let)['\u2019]s\b|\bI['\u2019]m\b/gi; let m;
+      while ((m = re.exec(t))) if (!inQ[m.index]) add(m.index, m.index + m[0].length, `Possible contraction: "${m[0]}".`);
+    }
+  },
+  {
+    id: 'nc-names', name: 'Names for North Carolina courts and statutes', conf: 'Medium', nclr: true, src: 'NCLR Style Guide (naming conventions)',
+    about: 'As a noun, NCLR writes "Supreme Court of North Carolina" (the other order is fine as an adjective) and "General Statutes of North Carolina".',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const sc = /\bNorth Carolina Supreme Court\b(?!['\u2019]s|\s+(?:justices?|Justices?|judges?|decisions?|opinions?|cases?|rulings?|precedents?|jurisprudence|holdings?))/g;
+      while ((m = sc.exec(t))) add(m.index, m.index + m[0].length, 'As a noun, NCLR writes "Supreme Court of North Carolina".');
+      const gs = /\bNorth Carolina General Statutes\b/g;
+      while ((m = gs.exec(t))) add(m.index, m.index + m[0].length, 'NCLR writes "General Statutes of North Carolina".');
+    }
+  },
+  {
+    id: 'nclr-italics', name: 'Italic punctuation and "In re"', conf: 'Medium', nclr: true, needsItalics: true, src: 'NCLR Style Guide (typeface); NCLR Supp. 2, 10.2',
+    about: 'The period in "id." is italic; the comma after "supra" is not; in "see, e.g.," only the first comma is italic; "In re" is always italic. Only runs when italics came through.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const id = /(?<![\w.])[Ii]d\./g;
+      while ((m = id.exec(t))) { const p = m.index + 2; if (note.it[m.index] && !note.it[p]) add(p, p + 1, 'The period in "id." is italic too.'); }
+      const sc = /\b(supra|infra),/g;
+      while ((m = sc.exec(t))) { const p = m.index + m[1].length; if (note.it[p]) add(p, p + 1, `The comma after "${m[1]}" isn't italic.`); }
+      const eg = /\b[Ss]ee(,)\s?e\.g\.(,)/g;
+      while ((m = eg.exec(t))) {
+        const p1 = m.index + 3, p2 = m.index + m[0].length - 1;
+        if (!note.it[p1]) add(p1, p1 + 1, 'The comma between "see" and "e.g." is italic.');
+        if (note.it[p2]) add(p2, p2 + 1, 'The comma after "e.g." isn\'t italic.');
+      }
+      const ir = /\bIn re\b/g;
+      while ((m = ir.exec(t))) if (italicFrac(note, m.index, m.index + 5) < 0.5) add(m.index, m.index + 5, '"In re" is always italic.');
+    }
   }
 ];
+
+// Parenthetical helpers: classify by kind for ordering
+function classify(inner) {
+  const x = inner.trim();
+  if (/^(en banc|in banc|mem\.|unpublished table decision|table)$/i.test(x)) return 2;
+  if (/^[A-Z0-9][^()]{0,50}\b(1[6-9]|20)\d{2}$/.test(x) && !/^(Holding|Quoting|Citing)/.test(x)) return 0;
+  if (/\b(J|JJ|C\.J)\.,\s.*\b(concurring|dissenting)|\b(concurring|dissenting) in part\b|^\w+, J\.,/.test(x)) return 3;
+  if (/^plurality opinion$/i.test(x)) return 4;
+  if (/^per curiam$/i.test(x)) return 5;
+  if (/^alterations? in original$/i.test(x)) return 6;
+  if (/^emphasis (added|omitted|in original)$/i.test(x)) return 7;
+  if (/^footnotes? omitted$/i.test(x)) return 8;
+  if (/^(internal )?(quotation marks|citations?)( and (internal )?(quotation marks|citations?|alterations?))? omitted$/i.test(x)) return 9;
+  if (/^(first )?quoting\b/i.test(x)) return 10;
+  if (/^(first )?citing\b/i.test(x)) return 11;
+  if (/^same$/i.test(x)) return 13;
+  if (/^[a-z\u201c"\u2018[]/.test(x)) return 12;
+  return null;
+}
+function parenChains(t) {
+  const d = depthOf(t), chains = []; let i = 0;
+  while (i < t.length) {
+    if (t[i] === '(' && (i === 0 || d[i - 1] === 0) && !/[\w\]]/.test(t[i - 1] || ' ')) {
+      const chain = readParens(t, i).map(p => ({ ...p, cls: classify(p.inner) }));
+      if (chain.length) { chains.push(chain); i = chain[chain.length - 1].e; continue; }
+    }
+    i++;
+  }
+  return chains;
+}
+function topParens(t, s, e) { return parenChains(t).flat().filter(p => p.s >= s && p.e <= e); }
+function quoteMask(t) { const m = []; let q = false; for (let i = 0; i < t.length; i++) { if (t[i] === '\u201c') q = true; m[i] = q; if (t[i] === '\u201d') q = false; } return m; }
 
 // Custom rules: {id, name, find, regex:boolean, flags, message}
 function customRule(c) {
@@ -500,6 +822,8 @@ function check(notes, opts = {}) {
   const off = opts.off || {};
   const rules = RULES.concat((opts.custom || []).map(customRule)).filter(r => !off[r.id]);
   const hasItalics = notes.some(n => n.it.some(Boolean));
+  const hasNbsp = notes.some(n => n.t.includes('\u00a0'));
+  const noteByNum = {}; notes.forEach(n => { if (n.num != null && !noteByNum[n.num]) noteByNum[n.num] = n; });
   const infos = prepare(notes);
   const fullIndex = []; // {n, idx, key, vk, page, s}
   infos.forEach((info, idx) => info.full.forEach(f => fullIndex.push({ n: notes[idx].num, idx, s: f.s, vk: `${f.vol} ${f.rep}`, key: `${f.vol} ${f.rep} ${f.page}`, page: f.page })));
@@ -507,7 +831,7 @@ function check(notes, opts = {}) {
     const info = infos[idx];
     const issues = [];
     const ctx = {
-      info, idx, prev: infos[idx - 1], prevNum: notes[idx - 1] && notes[idx - 1].num,
+      info, idx, prev: infos[idx - 1], prevNum: notes[idx - 1] && notes[idx - 1].num, hasNbsp, noteByNum,
       findFull(sh) {
         const vk = `${sh.vol} ${sh.rep}`;
         const c = fullIndex.filter(x => x.vk === vk && (x.idx < idx || (x.idx === idx && x.s < sh.s)));
@@ -528,7 +852,7 @@ function check(notes, opts = {}) {
       try {
         r.run(note, ctx, (s, e, msg) => {
           s = Math.max(0, s); e = Math.min(note.t.length, Math.max(e, s + 1));
-          if (!issues.some(x => x.rule === r.id && x.s === s && x.msg === msg)) issues.push({ s, e, msg, rule: r.id, name: r.name, conf: r.conf });
+          if (!issues.some(x => x.rule === r.id && x.s === s && x.msg === msg)) issues.push({ s, e, msg, rule: r.id, name: r.name, conf: r.conf, src: r.src || '', nclr: !!r.nclr });
         });
       } catch (err) { /* a broken rule never stops the others */ }
     }
@@ -577,7 +901,7 @@ function toParas(root) {
   const paras = [[]];
   const nl = () => { if (paras[paras.length - 1].length) paras.push([]); };
   (function walk(n, it, sup) {
-    if (n.nodeType === 3) { const v = n.nodeValue.replace(/[\r\n]+/g, ' ').replace(/\u00a0/g, ' '); if (v) paras[paras.length - 1].push({ t: v, it, sup }); return; }
+    if (n.nodeType === 3) { const v = n.nodeValue.replace(/[\r\n]+/g, ' '); if (v) paras[paras.length - 1].push({ t: v, it, sup }); return; }
     if (n.nodeType !== 1) return;
     const tag = n.tagName;
     if (/^(SCRIPT|STYLE|META|HEAD|TITLE|LINK|XML)$/.test(tag)) return;
@@ -606,10 +930,8 @@ function runsToNotes(paras) {
     for (const r of runs) { t += r.t; for (const ch of r.t) it.push(r.it); }
     const lead = t.length - t.trimStart().length;
     t = t.slice(lead); it = it.slice(lead);
-    // collapse doubled spaces but keep italic positions in step
-    let t2 = '', it2 = [];
-    for (let i = 0; i < t.length; i++) { if (t[i] === ' ' && t2.endsWith(' ')) continue; t2 += t[i]; it2.push(it[i]); }
-    return { t: t2.trimEnd(), it: it2.slice(0, t2.trimEnd().length) };
+    const t2 = t.trimEnd();
+    return { t: t2, it: it.slice(0, t2.length) };
   });
   return splitNotes(flat);
 }
@@ -642,7 +964,7 @@ function render() {
   const html = res.map(n => {
     if (!n.issues.length && !state.showClean) return '';
     return `<article class="fn"><div class="num">${n.num ?? ''}</div><div class="txt">${markUp(n)}</div>` +
-      (n.issues.length ? `<ol class="iss">${n.issues.map((i, k) => `<li data-n="${n.num}" data-k="${k + 1}"><span class="k">${k + 1}</span><div><div>Possible issue: ${escH(i.msg)}</div><div class="meta"><span class="tag ${lv(i.conf)}">${i.conf === 'Yours' ? 'Your rule' : i.conf + ' confidence'}</span><span>${escH(i.name)}</span><button type="button" data-off="${escH(i.rule)}">Turn off this check</button></div></div></li>`).join('')}</ol>` : '') + '</article>';
+      (n.issues.length ? `<ol class="iss">${n.issues.map((i, k) => `<li data-n="${n.num}" data-k="${k + 1}"><span class="k">${k + 1}</span><div><div>Possible issue: ${escH(i.msg)}</div><div class="meta"><span class="tag ${lv(i.conf)}">${i.conf === 'Yours' ? 'Your rule' : i.conf + ' confidence'}</span>${i.nclr ? '<span class="tag Y">NCLR</span>' : ''}<span>${escH(i.name)}${i.src ? ' · ' + escH(i.src) : ''}</span><button type="button" data-off="${escH(i.rule)}">Turn off this check</button></div></div></li>`).join('')}</ol>` : '') + '</article>';
   }).join('');
   $('out').innerHTML = html || '<p class="clean">Nothing flagged. That means none of these checks fired, not that the footnotes are right.</p>';
 }
@@ -687,7 +1009,7 @@ $('out').addEventListener('click', e => {
 });
 
 function drawRules() {
-  $('ruleList').innerHTML = RULES.map(r => `<div class="rule"><input type="checkbox" id="r-${r.id}" data-rule="${r.id}" ${state.off[r.id] ? '' : 'checked'}><div><label for="r-${r.id}">${escH(r.name)}</label> <span class="tag ${lv(r.conf)}">${r.conf}</span><p>${escH(r.about)}</p></div></div>`).join('');
+  $('ruleList').innerHTML = RULES.map(r => `<div class="rule"><input type="checkbox" id="r-${r.id}" data-rule="${r.id}" ${state.off[r.id] ? '' : 'checked'}><div><label for="r-${r.id}">${escH(r.name)}</label> <span class="tag ${lv(r.conf)}">${r.conf}</span>${r.nclr ? ' <span class="tag Y">NCLR</span>' : ''}<p>${escH(r.about)}${r.src ? ' <b>See ' + escH(r.src) + '.</b>' : ''}</p></div></div>`).join('');
   $('customList').innerHTML = state.custom.length ? '<h2 style="margin-top:18px">Your rules</h2>' + state.custom.map((c, k) => {
     const bad = c.regex && (() => { try { new RegExp(c.find); return false; } catch (e) { return true; } })();
     return `<div class="rule"><input type="checkbox" id="c-${k}" data-rule="${escH(c.id)}" ${state.off[c.id] ? '' : 'checked'}><div><label for="c-${k}">${escH(c.name || c.find)}</label> <span class="tag Y">Yours</span><p>Flags ${c.regex ? 'the pattern' : ''} “${escH(c.find)}”${c.ci ? ', ignoring capitals' : ''}. Says: ${escH(c.message || '(no message)')}${bad ? ' <b>This pattern has a syntax problem, so it never fires.</b>' : ''}</p><div class="row"><button type="button" data-del="${k}">Delete</button></div></div></div>`;
@@ -724,7 +1046,7 @@ const SAMPLE = [
   '3. United States v. Lowers, 98 F.4th 255, 259–60 (4th Cir. 2024) (holding that a hash match alone did not need a warrant).',
   '4. <i>See id.</i> at 261; <i>see also</i> Rodriguez v. United States, 575 U.S. 348, 354 (2015).',
   '5. 42 U.S.C. § 1983 (2018).',
-  '6. <i>See, e.g.</i>, State v. Smith, 380 N.C. 1, 5 (2022); <i>cf.</i> Doe v. Roe, 123 F. Supp. 3d 45, 50 (M.D.N.C. 2015).',
+  '6. <i>See, e.g.</i>, State v. Smith, 380 N.C. 1, 5, 870 S.E.2d 100, 104 (2022); <i>cf.</i> Doe v. Roe, 123 F. Supp. 3d 45, 50 (M.D.N.C. 2015) (applying the same test to a private school).',
   '7. Jones v. Smith, No. 21-4567, 2021 WL 5882035, at *2 (4th Cir. Dec. 13, 2021).',
   '8. see Rodriguez vs. United States, 575 U.S. 348, at 356 (2015)',
   '9. <i>Id</i>., at 357.',
@@ -732,11 +1054,15 @@ const SAMPLE = [
   '11. 18 U.S.C. §921, 922 (2018).',
   '12. Smith, <i>supra</i>, at 3.',
   '13. Jones v. Smith, 2021 WL 5882035 at *3 (4th Circuit December 13, 2021).',
-  '14. Carpenter v. United States, 585 U.S. 296, 310 (holding that cell-site records need a warrant) (2018).'
+  '14. Carpenter v. United States, 585 U.S. 296, 310 (holding that cell-site records need a warrant) (2018).',
+  '15. State v. Harris, 381 N.C. 210, 215 (2022).',
+  '16. <i>See generally</i> Orin S. Kerr, <i>The Mosaic Theory</i>, 111 Mich. L. Rev. 311 (2012).',
+  '17. Jane Doe, <i>Footnote Habits</i>, Law Blog (Sept. 3, 2025), https://example.org/post (last visited Dec. 1, 2025).',
+  '18. About 9 percent of stops end in a search, though courts don&rsquo;t track it.'
 ].map(s => '<div>' + s + '</div>').join('');
 $('sample').addEventListener('click', () => { ed.innerHTML = SAMPLE; render(); snap(); });
 
-addEventListener('claude:export', e => e.detail.setRows('#results', lastRes.flatMap(n => n.issues.map(i => ({ Footnote: String(n.num ?? ''), Flagged: n.t.slice(i.s, i.e), 'Possible issue': i.msg, Check: i.name, Confidence: i.conf })))));
+addEventListener('claude:export', e => e.detail.setRows('#results', lastRes.flatMap(n => n.issues.map(i => ({ Footnote: String(n.num ?? ''), Flagged: n.t.slice(i.s, i.e), 'Possible issue': i.msg, Check: i.name, Rule: i.src || '', Confidence: i.conf })))));
 
 function snap() { window.claude?.hot?.snapshot?.(() => ({ html: ed.innerHTML })); }
 function start(d) {
