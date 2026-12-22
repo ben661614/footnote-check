@@ -419,7 +419,7 @@ const RULES = [
     about: 'Flags a full case cite with no pin page. Skips "see generally" and passim cites.', src: 'NCLR Supp. 3.2',
     run(note, ctx, add) {
       for (const f of ctx.info.full) {
-        if (f.pin) continue;
+        if (f.pin || (f.parallelOf && !f.parallelOf.blank)) continue;
         const c = clauseAt(ctx.info, f.s);
         if (c.sig === 'see generally' || /\bpassim\b/.test(note.t.slice(f.e, c.end))) continue;
         if (/\b(Brief|Petition|Motion|Memorandum|Transcript|Complaint|Record|Reply)\b/.test(note.t.slice(c.p, f.s))) continue;
@@ -518,6 +518,27 @@ const RULES = [
       for (const g of ctx.info.signals) {
         const word = g.raw.replace(/,$/, '');
         if (italicFrac(note, g.s, g.s + word.length) < 0.5) add(g.s, g.s + word.length, `The signal "${word}" is usually italicized.`);
+      }
+    }
+  },
+  {
+    id: 'string-and', name: 'No "and" or "or" in a string cite', conf: 'High', src: 'Bluebook R. 1.4; NCLR Supp. 1.4',
+    about: 'Authorities in a string cite are separated by semicolons alone, with no "and" before the last one. Only fires when a citation sits on both sides of the semicolon, and skips sentences that use a signal as a verb ("For more, see A; B; and C."), where NCLR Supp. 2 does call for "and".',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /([)\d.])(;)\s+(and|or)\s+/g;
+      const looksCite = new RegExp(`^(?:(?:see|see also|cf\\.|but see|but cf\\.|see generally|accord|contra|compare|contrast|e\\.g\\.)[,]?\\s+)?(?:[Ii]d\\.|[^;]{0,160}? v\\. |[^;]{0,120}?\\b\\d+\\s+(?:${REP})\\s+\\d|[^;]{0,80}?(?:U\\.S\\.C\\.|C\\.F\\.R\\.|§|supra|infra|Gen\\. Stat\\.|\\d+\\s+[A-Z][\\w.' ]{1,40}L\\. ?Rev\\.))`, 'i');
+      while ((m = re.exec(t))) {
+        const semi = m.index + 1, conj = m.index + m[0].length - m[3].length - 1 - (m[0].length - m[0].trimEnd().length) ;
+        const after = t.slice(m.index + m[0].length);
+        if (!looksCite.test(after)) continue;
+        if (ctx.info.depth[semi] > 0) continue;
+        const c = clauseAt(ctx.info, semi);
+        let st = c; for (const x of ctx.info.clauses) { if (x.p > semi) break; if (x.type !== 'semi') st = x; }
+        const lead = t.slice(st.p, semi);
+        if (/^[A-Z][^;]*?,\s+(see|cf\.|compare)\s/.test(lead) && !st.signal) continue;
+        const ws = m.index + 2 + (t.slice(m.index + 2).match(/^\s*/)[0].length);
+        add(ws, ws + m[3].length, `Drop "${m[3]}" here. A semicolon alone separates the authorities in a string cite.`);
       }
     }
   },
