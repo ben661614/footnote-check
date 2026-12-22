@@ -154,8 +154,9 @@ function clauses(t, depth) {
   for (let i = 0; i < t.length; i++) {
     if (depth[i] > 0) continue;
     if (t[i] === ';' && /\s/.test(t[i + 1] || '')) { let j = i + 1; while (/\s/.test(t[j] || '')) j++; out.push({ p: j, type: 'semi' }); continue; }
-    if (/[.?!]/.test(t[i]) && /\s/.test(t[i + 1] || '')) {
+    if ((/[.?!]/.test(t[i]) && /\s/.test(t[i + 1] || '')) || (/[\u201d"\u2019]/.test(t[i]) && /[.?!]/.test(t[i - 1] || '') && /\s/.test(t[i + 1] || ''))) {
       let j = i + 1; while (/\s/.test(t[j] || '')) j++;
+      if (/[\u201d"\u2019]/.test(t[i])) { if (/[A-Z]/.test(t[j] || '')) out.push({ p: j, type: 'sent' }); continue; }
       if (!/[A-Z\u201c"]/.test(t[j] || '')) continue;
       const before = t.slice(Math.max(0, i - 30), i);
       let end = false;
@@ -201,6 +202,8 @@ function prepare(notes) {
       const end = m.index + m[0].length;
       info.full.push({ s: m.index, e: end, vol: m[1], rep, page: +m[3], pin: m[4] || '', pinS: m.index + m[0].length - (m[4] || '').length, type: REP_TYPE[m[2]], parens: readParens(t, end), top: depth[m.index] === 0 });
     }
+    const HIST = /\b(abrogated|overruled|aff['\u2019]d|rev['\u2019]d|cert\.\s+(?:denied|granted|dismissed)|vacated|modified|reh['\u2019]g|superseded|appeal dismissed|remanded|withdrawn)\b[^;()]{0,90}$/i;
+    for (const f of info.full) { const seg = t.slice(Math.max(0, f.s - 120), f.s); const lastCite = Math.max(seg.lastIndexOf(')'), seg.lastIndexOf(';')); if (HIST.test(seg.slice(lastCite + 1)) || (HIST.test(seg) && !/\d\s+[A-Z][\w.' ]*\d/.test(seg.slice(seg.search(HIST))))) f.history = true; }
     // parallel cites: "340 N.C. 264, 298, 457 S.E.2d 841, 861 (1995)"
     for (let k = 0; k < info.full.length - 1; k++) {
       const a = info.full[k], b = info.full[k + 1];
@@ -212,7 +215,9 @@ function prepare(notes) {
     WL_RE.lastIndex = 0;
     while ((m = WL_RE.exec(t))) { const end = m.index + m[0].length; info.wl.push({ s: m.index, e: end, at: m[3] || '', parens: readParens(t, end), top: depth[m.index] === 0 }); }
     for (const c of info.clauses) {
-      const sm = SIG_RE.exec(t.slice(c.p));
+      let sm = SIG_RE.exec(t.slice(c.p));
+      if (sm) { const nxt = t.slice(c.p + sm[0].length).trimStart(); if (!/^([A-Z0-9_\u201c"\u00a7\u00b6]|id\.|supra|infra|e\.g\.|in re|generally)/i.test(nxt) || /^[a-z]/.test(nxt) && !/^(id\.|supra|infra|e\.g\.|in re|generally)/.test(nxt)) sm = null; }
+      if (sm && /^compare$/i.test(sm[1]) && !/\bwith\b/.test(t.slice(c.p, c.p + 600))) sm = null;
       if (sm) info.signals.push({ s: c.p, e: c.p + sm[0].length, raw: sm[0], comma: sm[2], type: c.type });
       c.content = sm ? c.p + sm[0].length + (t.slice(c.p + sm[0].length).match(/^\s*/)[0].length) : c.p;
       c.signal = !!sm;
@@ -226,9 +231,9 @@ function prepare(notes) {
     });
     // count top-level authorities for the "Id." rule
     let count = 0;
-    count += info.full.filter(x => x.top && !x.parallelOf).length + info.short.filter(x => x.top).length + info.wl.filter(x => x.top).length;
+    count += info.full.filter(x => x.top && !x.parallelOf && !x.history).length + info.short.filter(x => x.top).length + info.wl.filter(x => x.top).length;
     STAT_RE.lastIndex = 0; while ((m = STAT_RE.exec(t))) if (depth[m.index] === 0) count++;
-    const idm = t.match(/(?:^|[\s;])(Id|id)\./g); if (idm) count += idm.length;
+    { const firstId = t.search(/(?:^|[\s;])(Id|id)\./); const firstOther = Math.min(...[...info.full.filter(x => !x.history), ...info.short, ...info.wl].map(x => x.s), Infinity); if (firstId >= 0 && firstId < firstOther) count += 1; }
     const sup = t.match(/\bsupra note/g); if (sup) count += sup.length;
     info.authorities = count;
     info.procOnly = /^(?:(?:see|cf\.)\s+)?(?:Fed\.|N\.C\.|[A-Z][a-z]{1,5}\.)\s*R\.\s*(?:Civ|Crim|App)\.\s*P\.\s*[\w().]+\.?$/i.test(t.trim());
@@ -338,7 +343,7 @@ const RULES = [
     about: '"supra note 12" has no comma after supra, spells out "note", points backward (infra points forward), and is not used for cases or statutes.',
     run(note, ctx, add) {
       const t = note.t; let m;
-      const re = /(?<!\w)(supra|Supra|infra|Infra)\b(,?)(\s*)(notes?|nn?\.|Parts?|Sections?|text|pp?\.)?\s*(\d+)?/g;
+      const re = /(?<!\w)(supra|Supra|infra|Infra)\b(,?)(\s*)(notes?|nn?\.|Parts?|Sections?|Subsections?|text|Figures?|Tables?|Charts?|Appendix|Appendices|pp?\.)?\s*(\d+)?/g;
       while ((m = re.exec(t))) {
         const s = m.index, e = s + m[1].length;
         const before = t.slice(0, s);
@@ -411,14 +416,15 @@ const RULES = [
   },
   {
     id: 'pin-missing', name: 'Missing pin cite', conf: 'Medium',
-    about: 'Flags a full case cite with no pin page. Skips "see generally" and passim cites.', src: 'NCLR Supp. 3.2',
+    about: 'Flags a full case cite with no pin page. Skips "see generally" and passim cites, subsequent history, and a footnote that is only the cite (the usual sign that the case name is in the text above).', src: 'NCLR Supp. 3.2',
     run(note, ctx, add) {
       for (const f of ctx.info.full) {
-        if (f.pin || (f.parallelOf && !f.parallelOf.blank)) continue;
+        if (f.pin || (f.parallelOf && !f.parallelOf.blank) || f.history) continue;
+        if (ctx.info.clauses[0].content === f.s) continue;
         const c = clauseAt(ctx.info, f.s);
         if (c.sig === 'see generally' || /\bpassim\b/.test(note.t.slice(f.e, c.end))) continue;
         if (/\b(Brief|Petition|Motion|Memorandum|Transcript|Complaint|Record|Reply)\b/.test(note.t.slice(c.p, f.s))) continue;
-        add(f.s, f.pinS, 'No pin cite. NCLR wants one for every authority except a "see generally" cite, a passim cite, or the cite right after a case name\'s first appearance in text.');
+        add(f.s, f.pinS, 'No pin cite. NCLR wants one for every authority except a "see generally" cite, a passim cite, subsequent history, or the cite right after a case name\'s first appearance in text.');
       }
     }
   },
@@ -479,14 +485,16 @@ const RULES = [
   {
     id: 'short-forms', name: 'Short forms and repeated full cites', conf: 'Medium',
     src: 'Bluebook R. 10.9; NCLR Supp. p. 18',
-    about: 'A short form like "392 U.S. at 21" needs a full cite in the same note or the five before it. A full cite repeated inside that window could be a short form. Only knows about the notes you pasted.',
+    about: 'A short form like "392 U.S. at 21" needs some version of the source (full cite, short form or an Id. pointing to it) in the same note or the five before it. A full cite repeated inside that window could be a short form. Only knows about the notes you pasted.',
     run(note, ctx, add) {
       for (const sh of ctx.info.short) {
         const src = ctx.findFull(sh);
-        if (!src) add(sh.s, sh.e, 'No earlier full cite for this short form in what you pasted.');
-        else if (src.gap > 5) add(sh.s, sh.e, `The full cite is back in note ${src.n}, more than five notes earlier. Most journals want the full cite again.`);
+        if (!src) { add(sh.s, sh.e, 'No earlier full cite for this short form in what you pasted.'); continue; }
+        const last = ctx.lastMention(`${sh.vol} ${sh.rep}`, sh.s);
+        if (last && last.gap > 5) add(sh.s, sh.e, `This source was last cited in note ${last.n}, more than five notes back. The five-footnote rule calls for the full cite again.`);
       }
       for (const f of ctx.info.full) {
+        if (f.history || f.parallelOf) continue;
         const prev = ctx.lastFullBefore(f);
         if (prev && prev.gap <= 5) add(f.s, f.e, prev.gap === 0 ? 'Already cited in full earlier in this note, so a short form would work.' : `Already cited in full in note ${prev.n}, within the last five notes, so a short form would work.`);
       }
@@ -512,6 +520,7 @@ const RULES = [
       while ((m = re.exec(t))) if (italicFrac(note, m.index, m.index + m[0].length) < 0.5) add(m.index, m.index + m[0].length, `"${m[0]}" is usually italicized.`);
       for (const g of ctx.info.signals) {
         const word = g.raw.replace(/,$/, '');
+        const cl = clauseAt(ctx.info, g.s); if (/\s+for\s+[a-z]/.test(t.slice(g.e, cl.end)) && /^\s*(supra|infra)\b/.test(t.slice(g.e))) continue;
         if (italicFrac(note, g.s, g.s + word.length) < 0.5) add(g.s, g.s + word.length, `The signal "${word}" is usually italicized.`);
       }
     }
@@ -679,16 +688,20 @@ const RULES = [
   },
   {
     id: 'supra-nclr', name: 'supra pin cites and targets', conf: 'Medium', nclr: true, src: 'NCLR Supp. 4.2; NCLR Supp. p. 19',
-    about: 'A "Name, supra note N" cite gets a pin cite (newspapers excepted) and should point to the note with the full cite. Only checks targets among the notes you pasted.',
+    about: 'A "Name, supra note N" cite gets a pin cite (newspapers and web pages without page numbers excepted) and should point to the note with the full cite. Only checks targets among the notes you pasted.',
     run(note, ctx, add) {
       const t = note.t; let m;
-      const re = /([A-Z][\w'\u2019.&-]+)[^,;()]*,\s*supra\s+note\s+(\d+)/g;
+      const re = /,\s*supra\s+note\s+(\d+)/g;
       while ((m = re.exec(t))) {
-        const s = m.index + m[0].length - (`supra note ${m[2]}`).length, e = m.index + m[0].length;
+        const s = m.index + m[0].indexOf('supra'), e = m.index + m[0].length;
+        const c = clauseAt(ctx.info, m.index);
+        const seg = t.slice(c.content, m.index);
+        const words = (seg.match(/[A-Z][\w'\u2019-]{2,}/g) || []).filter(w => !/^(See|Also|Generally|But|Compare|Contrast|Accord|Contra|With)$/.test(w));
+        const target = ctx.noteByNum[+m[1]];
         const after = t.slice(e);
-        if (!/^\s*,\s*(at\s|¶|§|para)/.test(after) && !/^\s*(\[|\()/.test(after)) add(s, e, 'NCLR gives a supra cite a pin cite, even if it repeats the original one (newspapers are the exception).');
-        const target = ctx.noteByNum[+m[2]];
-        if (target && !target.t.includes(m[1].replace(/\.$/, ''))) add(s, e, `Note ${m[2]} doesn't mention "${m[1]}". A supra cite points to the note with the source's first full cite.`);
+        const webOrNews = target && (/https?:\/\//.test(target.t) || /\bat \d{1,2}:\d{2}\b|Spotify|YouTube|Apple Podcasts|podcast/i.test(target.t) || /\((?:Jan|Feb|Mar|Apr|May|June|July|Aug|Sep|Sept|Oct|Nov|Dec)\.? \d{1,2}, \d{4}/.test(target.t));
+        if (!/^\s*,\s*(at\s|¶|§|para|n\.)/.test(after) && !/^\s*(\[|\()/.test(after) && !webOrNews) add(s, e, 'NCLR gives a supra cite a pin cite, even if it repeats the original one (newspapers and other unpaginated sources are the exception).');
+        if (target && words.length && !words.some(w => target.t.toLowerCase().includes(w.toLowerCase()))) add(s, e, `Note ${m[1]} doesn't mention "${words[words.length - 1]}". A supra cite points to the note with the source's first full cite.`);
       }
     }
   },
@@ -878,6 +891,16 @@ function check(notes, opts = {}) {
   const infos = prepare(notes);
   const fullIndex = []; // {n, idx, key, vk, page, s}
   infos.forEach((info, idx) => info.full.forEach(f => fullIndex.push({ n: notes[idx].num, idx, s: f.s, vk: `${f.vol} ${f.rep}`, key: `${f.vol} ${f.rep} ${f.page}`, page: f.page })));
+  const mentions = []; // {idx, s, vk}
+  infos.forEach((info, idx) => {
+    for (const f of info.full) mentions.push({ idx, s: f.s, vk: `${f.vol} ${f.rep}`, top: f.top && !f.history && !f.parallelOf });
+    for (const sh of info.short) mentions.push({ idx, s: sh.s, vk: `${sh.vol} ${sh.rep}`, top: sh.top });
+    const c0 = info.clauses[0];
+    if (idx > 0 && /^(Id|id)\./.test(notes[idx].t.slice(c0.content))) {
+      const prevM = mentions.filter(x => x.idx === idx - 1 && x.top);
+      if (prevM.length) mentions.push({ idx, s: c0.content, vk: prevM[prevM.length - 1].vk, top: true });
+    }
+  });
   return notes.map((note, idx) => {
     const info = infos[idx];
     const issues = [];
@@ -891,6 +914,10 @@ function check(notes, opts = {}) {
         const best = c.filter(x => x.page <= p).sort((a, b) => b.page - a.page || b.idx - a.idx)[0] || c[c.length - 1];
         const latest = c.filter(x => x.page === best.page).pop();
         return { n: latest.n, page: latest.page, gap: idx - latest.idx };
+      },
+      lastMention(vk, s) {
+        const c = mentions.filter(x => x.vk === vk && (x.idx < idx || (x.idx === idx && x.s < s)));
+        if (!c.length) return null; const l = c[c.length - 1]; return { n: notes[l.idx].num, gap: idx - l.idx };
       },
       lastFullBefore(f) {
         const key = `${f.vol} ${f.rep} ${f.page}`;
