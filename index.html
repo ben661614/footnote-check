@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Footnote form check</title>
+<meta name="claude:search" content="A footnote form checker for law review cite checking. Paste footnotes from Word and it marks possible citation form issues, such as Id. capitalization, signal commas, reporter spacing, pin cites and court-and-year parentheticals, with a short note on each. Each check shows its confidence and can be switched off, and you can add your own find-and-flag rules. Works like a grammar checker for legal citations.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#6b6b6b,#a3a3a3);--line:light-dark(#d9d9d9,#333);--soft:light-dark(#f4f4f4,#1a1a1a);--red:light-dark(#e4002b,#ff4d6a);--redbg:light-dark(#fde5ea,#3a0d16);--midbg:light-dark(#ececec,#262626)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+header{border-top:10px solid var(--ink);padding:28px 20px 18px;max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,6vw,52px);line-height:1.05;margin:0;font-weight:800;font-stretch:112%;letter-spacing:-.01em}
+h1 span{color:var(--red)}
+header p{margin:10px 0 0;max-width:68ch;color:var(--grey)}
+main{max-width:1240px;margin:0 auto;padding:0 20px 60px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+h2{font-size:15px;font-weight:700;margin:0 0 10px;font-stretch:112%}
+.panel{border-top:3px solid var(--ink);padding-top:14px}
+#ed{min-height:340px;max-height:70vh;overflow:auto;border:1px solid var(--line);padding:14px 16px;font:17px/1.6 "Times New Roman",Times,serif;outline:none;background:var(--bg);white-space:pre-wrap}
+#ed:focus{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+#ed[data-empty]::before{content:attr(data-ph);color:var(--grey);pointer-events:none}
+#ed div{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button,.btn{font:600 15px Archivo,sans-serif;min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.note{font-size:14px;color:var(--grey);margin:8px 0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-bottom:1px solid var(--line);margin-bottom:6px}
+.stats div{padding:6px 10px 10px 0}
+.stats b{display:block;font-size:clamp(28px,5vw,44px);line-height:1;font-weight:800;font-stretch:112%}
+.stats .h b{color:var(--red)}
+.stats span{font-size:13px;color:var(--grey)}
+.fn{display:grid;grid-template-columns:3.2rem minmax(0,1fr);gap:4px 12px;padding:16px 0;border-bottom:1px solid var(--line)}
+.num{font-size:34px;font-weight:800;line-height:1;font-stretch:112%;text-align:right}
+.txt{font:17px/1.6 "Times New Roman",Times,serif;overflow-wrap:anywhere}
+mark{background:var(--midbg);color:inherit;border-bottom:2px dashed var(--grey);padding:0 1px}
+mark.H{background:var(--redbg);border-bottom:2px solid var(--red)}
+mark.Y{background:transparent;border-bottom:2px dotted var(--ink)}
+mark.flash{outline:2px solid var(--red)}
+sup.b{font:700 11px Archivo,sans-serif;color:var(--red);margin-left:1px}
+ol.iss{grid-column:2;list-style:none;margin:6px 0 0;padding:0}
+ol.iss li{display:grid;grid-template-columns:1.6rem minmax(0,1fr);gap:8px;padding:6px 0;cursor:pointer}
+ol.iss .k{font:700 13px Archivo;color:var(--red);text-align:right;padding-top:2px}
+.meta{font-size:13px;color:var(--grey);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.meta button{min-height:32px;padding:0 10px;border-width:1px;font-size:13px}
+.tag{font-size:12px;font-weight:700;padding:1px 6px;border:1px solid currentColor}
+.tag.H{color:var(--red)}.tag.M{color:var(--grey)}.tag.Y{color:var(--ink)}
+.clean{color:var(--grey);font-size:14px;padding:12px 0}
+details{border-top:3px solid var(--ink);margin-top:28px;padding-top:12px}
+summary{font:700 15px Archivo;cursor:pointer;min-height:44px;display:flex;align-items:center;font-stretch:112%}
+.rule{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.rule input[type=checkbox]{width:22px;height:22px;margin-top:2px;accent-color:var(--ink)}
+.rule p{margin:2px 0 0;font-size:14px;color:var(--grey)}
+label{font-size:14px;font-weight:600}
+.f input[type=text],.f textarea{width:100%;font:16px Archivo,sans-serif;padding:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.f textarea{min-height:64px}
+.f{display:grid;gap:10px;margin-top:10px}
+.chk{display:flex;gap:16px;flex-wrap:wrap}.chk label{display:flex;gap:6px;align-items:center;font-weight:500}
+#copied,#ruleMsg{font-size:14px;color:var(--grey)}
+.warn{border-left:4px solid var(--red);padding:8px 12px;background:var(--soft);font-size:14px;margin:8px 0}
+@media(prefers-reduced-motion:no-preference){mark{transition:outline .2s}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Footnote <span>form</span> check</h1>
+  <p>Paste footnotes from Word and each possible form issue gets marked with a short note. These are prompts for your judgment, not rulings: it checks form only, never whether a source supports the claim.</p>
+</header>
+<main>
+  <section class="panel" aria-label="Footnotes to check">
+    <h2>Your footnotes</h2>
+    <div id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Footnotes" data-ph="Paste footnotes here, one per line, ideally numbered (1. 2. 3.). Pasting from Word keeps italics, which turns on the typeface checks." spellcheck="false"></div>
+    <div class="row">
+      <button class="pri" id="run" type="button">Check now</button>
+      <button id="sample" type="button">Load sample footnotes</button>
+      <button id="clear" type="button">Clear</button>
+    </div>
+    <p class="note" id="fmt"></p>
+    <p class="note">It checks as you type. Footnotes you paste stay in this page only.</p>
+  </section>
+
+  <section class="panel" aria-label="Results" id="results">
+    <h2>Possible issues</h2>
+    <div class="stats" id="stats"></div>
+    <div class="row"><label class="chk"><span><input type="checkbox" id="showClean"> Show footnotes with nothing flagged</span></label></div>
+    <div id="out"></div>
+
+    <details id="rules">
+      <summary>Checks and your own rules</summary>
+      <p class="note">High-confidence checks are mechanical form points. Medium ones depend more on context and misfire more. Untick any check that gets in your way. Switches and your rules are saved in this browser only; use Copy to send them to Claude to build in for good.</p>
+      <div id="ruleList"></div>
+      <h2 style="margin-top:22px">Add a rule</h2>
+      <form class="f" id="addForm" autocomplete="off">
+        <div><label for="rName">Name</label><input type="text" id="rName" placeholder="Short name, like Use “L. Rev.”"></div>
+        <div><label for="rFind">Flag this text</label><input type="text" id="rFind" placeholder="Law Rev." required></div>
+        <div class="chk">
+          <label><input type="checkbox" id="rRegex"> Treat it as a pattern (regular expression)</label>
+          <label><input type="checkbox" id="rCase"> Ignore capitals</label>
+        </div>
+        <div><label for="rMsg">What to say when it matches</label><textarea id="rMsg" placeholder="Our journal writes L. Rev."></textarea></div>
+        <div class="row"><button class="pri" type="submit">Add rule</button><button type="button" id="copyRules">Copy my rules</button></div>
+        <p id="ruleMsg" aria-live="polite"></p>
+      </form>
+      <div id="customList"></div>
+    </details>
+  </section>
+</main>
+
+<script>
+// Footnote form checker engine. Plain functions, no dependencies.
+// A note is {num, t, it} where t is the text and it[i] is true when char i is italic.
+// Each rule: {id, name, conf, about, run(note, ctx, add)}; add(start, end, message).
+// To add a journal rule, push an object onto RULES (or use the page's "Add a rule" form).
+
+const REP_GROUPS = {
+  scotus: ['U.S.', 'S. Ct.', 'L. Ed.', 'L. Ed. 2d'],
+  fed: ['F.', 'F.2d', 'F.3d', 'F.4th', 'F. Supp.', 'F. Supp. 2d', 'F. Supp. 3d', "F. App'x", 'F. App\u2019x', 'B.R.', 'F.R.D.', 'Fed. Cl.'],
+  reg: ['A.', 'A.2d', 'A.3d', 'P.', 'P.2d', 'P.3d', 'N.E.', 'N.E.2d', 'N.E.3d', 'N.W.', 'N.W.2d', 'S.E.', 'S.E.2d', 'S.W.', 'S.W.2d', 'S.W.3d', 'So.', 'So. 2d', 'So. 3d'],
+  state: ['N.C.', 'N.C. App.', 'Md.', 'Md. App.', 'Va.', 'Va. App.', 'Cal. 4th', 'Cal. 5th', 'Cal. App. 4th', 'Cal. App. 5th', 'Cal. Rptr. 3d', 'N.Y.3d', 'N.Y.S.3d', 'Mass.', 'Pa.', 'S.C.', 'Ga.']
+};
+const REP_TYPE = {};
+for (const g in REP_GROUPS) for (const r of REP_GROUPS[g]) REP_TYPE[r] = g;
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const REP = Object.keys(REP_TYPE).sort((a, b) => b.length - a.length).map(esc).join('|');
+const FULL_RE = new RegExp(`(?<![\\w.§])(\\d{1,4})\\s+(${REP})\\s+(\\d{1,5})(?![\\w.]*\\s+at\\b)(?![A-Za-z])((?:,\\s*(?:at\\s+|pp?\\.\\s*)?\\d[\\d\\u2013\\u2014-]*(?:\\s*nn?\\.\\s*\\d+(?:[\\u2013-]\\d+)?)?)*)`, 'g');
+const SHORT_RE = new RegExp(`(?<![\\w.§])(\\d{1,4})\\s+(${REP})\\s+at\\s+(\\*?\\d+)`, 'g');
+const WL_RE = /(\d{4})\s+WL\s+(\d+)(\s*,?\s*at\s+\*\d+)?/g;
+const STAT_RE = /\b\d+\s+(?:U\.S\.C|C\.F\.R)\.|N\.C\. Gen\. Stat\./g;
+
+const SIGNALS = [
+  ['see generally', 10], ['see also', 4], ['but see', 8], ['but cf.', 9], ['see, e.g.,', 3],
+  ['see e.g.', 3], ['see, e.g.', 3], ['e.g.,', 1], ['e.g.', 1], ['see', 3], ['cf.', 5], ['compare', 6], ['contra', 7], ['accord', 2]
+];
+const SIG_RE = /^(see generally|see also|but see|but cf\.|see,? e\.g\.,?|e\.g\.,?|see|cf\.|compare|contra|accord)(,?)(?=\s)/i;
+const CAT = r => r <= 5 ? 'support' : r === 6 ? 'comparison' : r <= 9 ? 'contradiction' : 'background';
+const ABBR_LOWER = new Set(['id', 'al', 'e.g', 'cf', 'n', 'nn', 'no', 'v', 'ed', 'eds', 'rev', 'supp', 'stat', 'app', 'art', 'cl', 'pt', 'ch', 'etc', 'p', 'pp', 'i.e', 'cert', 'reh\'g', 'aff\'d', 'rev\'d', 'vol', 'sec', 'mem', 'trans', 'ann', 'gen', 'dist', 'cir', 'ct', 'cong', 'sess']);
+
+function italicFrac(note, s, e) {
+  let n = 0, k = 0;
+  for (let i = s; i < e; i++) { if (/\s/.test(note.t[i])) continue; n++; if (note.it[i]) k++; }
+  return n ? k / n : 0;
+}
+
+// Positions where a clause starts: 0, after "; ", after a sentence end. Types: 'start' | 'sent' | 'semi'.
+function clauses(t, depth) {
+  const out = [{ p: 0, type: 'start' }];
+  for (let i = 0; i < t.length; i++) {
+    if (depth[i] > 0) continue;
+    if (t[i] === ';' && /\s/.test(t[i + 1] || '')) { let j = i + 1; while (/\s/.test(t[j] || '')) j++; out.push({ p: j, type: 'semi' }); continue; }
+    if (/[.?!]/.test(t[i]) && /\s/.test(t[i + 1] || '')) {
+      let j = i + 1; while (/\s/.test(t[j] || '')) j++;
+      if (!/[A-Z\u201c"]/.test(t[j] || '')) continue;
+      const before = t.slice(Math.max(0, i - 30), i);
+      let end = false;
+      if (/[)\d\u201d"]$/.test(before)) end = true;
+      else {
+        const w = (before.match(/([A-Za-z.'\u2019]+)$/) || [, ''])[1];
+        const bare = w.replace(/\.$/, '').toLowerCase();
+        if (/^[a-z]/.test(w) && !ABBR_LOWER.has(bare) && w.length >= 3) end = true;
+        else if (/^[A-Z][a-z]{5,}$/.test(w) && !/(Univ|Comm|Educ|Litig|Transp|Envtl|Indus|Admin)/.test(w)) end = true;
+      }
+      if (end) out.push({ p: j, type: 'sent' });
+    }
+  }
+  return out;
+}
+function depthOf(t) { const d = []; let k = 0; for (let i = 0; i < t.length; i++) { if (t[i] === '(') k++; d[i] = k; if (t[i] === ')') k = Math.max(0, k - 1); } return d; }
+function clauseAt(info, p) { let c = info.clauses[0]; for (const x of info.clauses) if (x.p <= p) c = x; else break; return c; }
+
+function readParens(t, pos) {
+  const out = []; let i = pos;
+  while (true) {
+    let j = i; while (t[j] === ' ') j++;
+    if (t[j] !== '(') break;
+    let k = 0, e = j;
+    for (; e < t.length; e++) { if (t[e] === '(') k++; else if (t[e] === ')') { k--; if (!k) break; } }
+    if (e >= t.length) break;
+    out.push({ s: j, e: e + 1, inner: t.slice(j + 1, e) });
+    i = e + 1;
+  }
+  return out;
+}
+const hasYear = s => /\b(1[6-9]|20)\d{2}\b/.test(s);
+
+// Pre-scan every note once, so rules can look back at earlier notes.
+function prepare(notes) {
+  const fullSeen = {}; // key -> [{n, page}]
+  return notes.map((note, idx) => {
+    const t = note.t, depth = depthOf(t);
+    const info = { depth, clauses: clauses(t, depth), full: [], short: [], wl: [], signals: [] };
+    let m; FULL_RE.lastIndex = 0;
+    while ((m = FULL_RE.exec(t))) {
+      const rep = m[2].replace('\u2019', "'");
+      const end = m.index + m[0].length;
+      info.full.push({ s: m.index, e: end, vol: m[1], rep, page: +m[3], pin: m[4] || '', pinS: m.index + m[0].length - (m[4] || '').length, type: REP_TYPE[m[2]], parens: readParens(t, end), top: depth[m.index] === 0 });
+    }
+    SHORT_RE.lastIndex = 0;
+    while ((m = SHORT_RE.exec(t))) info.short.push({ s: m.index, e: m.index + m[0].length, vol: m[1], rep: m[2].replace('\u2019', "'"), pin: m[3], top: depth[m.index] === 0 });
+    WL_RE.lastIndex = 0;
+    while ((m = WL_RE.exec(t))) { const end = m.index + m[0].length; info.wl.push({ s: m.index, e: end, at: m[3] || '', parens: readParens(t, end), top: depth[m.index] === 0 }); }
+    for (const c of info.clauses) {
+      const sm = SIG_RE.exec(t.slice(c.p));
+      if (sm) info.signals.push({ s: c.p, e: c.p + sm[0].length, raw: sm[0], comma: sm[2], type: c.type });
+      c.content = sm ? c.p + sm[0].length + (t.slice(c.p + sm[0].length).match(/^\s*/)[0].length) : c.p;
+      c.signal = !!sm;
+    }
+    // count top-level authorities for the "Id." rule
+    let count = 0;
+    count += info.full.filter(x => x.top).length + info.short.filter(x => x.top).length + info.wl.filter(x => x.top).length;
+    STAT_RE.lastIndex = 0; while ((m = STAT_RE.exec(t))) if (depth[m.index] === 0) count++;
+    const idm = t.match(/(?:^|[\s;])(Id|id)\./g); if (idm) count += idm.length;
+    const sup = t.match(/\bsupra note/g); if (sup) count += sup.length;
+    info.authorities = count;
+    info.idx = idx;
+    return info;
+  });
+}
+
+const RULES = [
+  {
+    id: 'v-form', name: 'Case name "v." form', conf: 'High',
+    about: 'Case names use a lowercase "v." with a period, not "vs." or a bare "v".',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /(?<=[A-Za-z.,'\u2019)] )(vs\.?|v)(?= [A-Z])/g;
+      while ((m = re.exec(t))) {
+        if (m[1] === 'v' || /^vs/.test(m[1])) add(m.index, m.index + m[1].length, `Write "v." here, not "${m[1]}".`);
+      }
+    }
+  },
+  {
+    id: 'reporter-spacing', name: 'Reporter and court abbreviation spacing', conf: 'High',
+    about: 'Catches common typing slips in reporter and court abbreviations, like "F. 3d", "S.Ct." or "2nd Cir.".',
+    run(note, ctx, add) {
+      const fixes = [
+        [/\bF\.\s+(2d|3d|4th)\b/g, m => `F.${m[1]}`],
+        [/\bF\.\s?2nd\b/g, () => 'F.2d'], [/\bF\.\s?3rd\b/g, () => 'F.3d'],
+        [/\bS\.Ct\./g, () => 'S. Ct.'], [/\bS\.\s?Ct\.(?=\d)/g, () => 'S. Ct. '],
+        [/\bL\.\s?Ed\.\s?2d\b/g, m => m[0] === 'L. Ed. 2d' ? null : 'L. Ed. 2d'],
+        [/\bF\.Supp\./g, () => 'F. Supp.'], [/\bF\. Supp\.(2d|3d)\b/g, m => `F. Supp. ${m[1]}`],
+        [/\b(A|P|S\.E|S\.W|N\.E|N\.W)\.\s+(2d|3d)\b/g, m => `${m[1]}.${m[2]}`],
+        [/\b(A|P|S\.E|S\.W|N\.E|N\.W|So)\.\s?(2nd|3rd)\b/g, m => `${m[1]}.${m[2] === '2nd' ? '2d' : '3d'}`],
+        [/\b(?:F\.\s?App(?:x|\.)|Fed\.\s?App'?x|Fed\. App\u2019x|F\.App['\u2019]x)/g, () => "F. App'x"],
+        [/\bU\. S\.(?= \d)/g, () => 'U.S.'],
+        [/\b([23])(nd|rd)(?= Cir\.)/g, m => m[1] === '2' ? '2d' : '3d'],
+        [/\bCir(?=[ ,)]|$)/g, () => 'Cir.'],
+        [/\bN\.C\.G\.S\./g, () => 'N.C. Gen. Stat.'],
+        [/\bUSC\b|\bU\.S\.C(?=\s)/g, () => 'U.S.C.'], [/\bCFR\b|\bC\.F\.R(?=\s)/g, () => 'C.F.R.']
+      ];
+      for (const [re, fix] of fixes) {
+        let m; re.lastIndex = 0;
+        while ((m = re.exec(note.t))) { const f = fix(m); if (f && f !== m[0]) add(m.index, m.index + m[0].length, `Possible slip: "${m[0]}" is usually written "${f}".`); }
+      }
+    }
+  },
+  {
+    id: 'section-symbol', name: 'Section symbol', conf: 'High',
+    about: 'A space follows "§". U.S.C. and C.F.R. cites put "§" before the section number rather than "sec." or nothing.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const sp = /§§?(?=[0-9A-Za-z])/g;
+      while ((m = sp.exec(t))) add(m.index, m.index + m[0].length + 1, 'Leave a space between "§" and the number.');
+      const code = /\b(\d+)\s+(U\.S\.C\.|C\.F\.R\.)(A\.|S\.)?\s*(sec(?:tion|s?\.)?\s*|(?=\d))/gi;
+      while ((m = code.exec(t))) {
+        if (m[4] !== undefined && /\S/.test(m[4])) add(m.index, m.index + m[0].length, `Use "§" here rather than "${m[4].trim()}".`);
+        else if (/\d/.test(t[m.index + m[0].length] || '')) add(m.index, m.index + m[0].length, 'Put "§" before the section number.');
+      }
+    }
+  },
+  {
+    id: 'multi-section', name: '"§§" for more than one section', conf: 'Medium',
+    about: 'Citing two or more sections takes "§§". Only checks a section followed by an en dash, a comma and another number, or "and"/"to" and a number. Hyphens are left alone because many state sections contain them.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /(?<!§)§\s*(\d[\w.:]*?)(\s*(?:\u2013|\u2014|,\s*|\s+(?:and|to|through)\s+))(\d[\w.:-]*)(?!\s+[A-Z])/g;
+      while ((m = re.exec(t))) {
+        if (/,/.test(m[2]) && /^(19|20)\d\d$/.test(m[3])) continue;
+        add(m.index, m.index + m[0].length, 'This looks like more than one section, which takes "§§".');
+      }
+    }
+  },
+  {
+    id: 'id-form', name: '"Id." form', conf: 'High',
+    about: '"Id." takes a period, has no comma before "at", uses no "p." for pages, is capitalized only when it opens a citation sentence, and needs a source to point back to.',
+    run(note, ctx, add) {
+      const t = note.t, info = ctx.info; let m;
+      const re = /(?<![\w.])(Id|id)(\.?)(,?)(?=[\s\])]|$)/g;
+      while ((m = re.exec(t))) {
+        const s = m.index, e = s + m[0].length;
+        const after = t.slice(e);
+        if (!m[2]) { if (/^\s+at\s/.test(after) || /^\s*$/.test(after)) add(s, e, '"Id." needs its period.'); continue; }
+        if (m[3] && /^\s+at\b/.test(after)) add(s, e, 'No comma between "Id." and "at".');
+        if (/^\s+at\s+pp?\./.test(after)) add(s, e + after.match(/^\s+at\s+pp?\./)[0].length, 'Pin cites after "Id. at" don\'t use "p." or "pp.".');
+        const c = clauseAt(info, s);
+        const opens = c.content === s && !c.signal && c.type !== 'semi';
+        if (opens && m[1] === 'id') add(s, e, 'This "id." opens a citation sentence, so it is usually capitalized: "Id."');
+        if (!opens && m[1] === 'Id') add(s, e, 'Mid-sentence (after a signal, a semicolon or inside a parenthetical), it is usually lowercase "id."');
+        const earlierHere = info.full.some(x => x.s < s) || info.short.some(x => x.s < s) || info.wl.some(x => x.s < s) || /(?:U\.S\.C|C\.F\.R|Gen\. Stat)\./.test(t.slice(0, s));
+        if (!earlierHere) {
+          if (ctx.idx === 0) add(s, e, 'Nothing earlier for "Id." to point to, at least in what you pasted.');
+          else if (ctx.prev.authorities > 1 && s === info.clauses[0].content) add(s, e, `Note ${ctx.prevNum} seems to cite more than one source, and "Id." can only refer back to a note with one. A short form may be needed.`);
+        }
+      }
+      if (/\bIbid\b|\bibid\b|\bop\. cit\./.test(t)) { const k = t.search(/\b[Ii]bid\b|\bop\. cit\./); add(k, k + 4, 'Legal citation uses "Id.", not "ibid." or "op. cit."'); }
+    }
+  },
+  {
+    id: 'supra-form', name: '"supra" and "infra" form', conf: 'High',
+    about: '"supra note 12" has no comma after supra, spells out "note", points backward (infra points forward), and is not used for cases or statutes.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /(?<!\w)(supra|Supra|infra|Infra)\b(,?)(\s*)(notes?|nn?\.|Parts?|Sections?|text|pp?\.)?\s*(\d+)?/g;
+      while ((m = re.exec(t))) {
+        const s = m.index, e = s + m[1].length;
+        const before = t.slice(0, s);
+        if (/^[SI]/.test(m[1]) && /,\s*$/.test(before)) add(s, e, `Lowercase "${m[1].toLowerCase()}" here.`);
+        if (m[2] && /^\s*(notes?|nn?\.)/.test(t.slice(e + 1))) add(s, e + 1, `No comma between "${m[1]}" and "note".`);
+        if (!m[4] && !/^\s*\d/.test(t.slice(s + m[0].length))) add(s, e, `"${m[1]}" usually names what it points to, like "${m[1].toLowerCase()} note 12".`);
+        if (m[4] && /^nn?\./.test(m[4])) add(s, s + m[0].length, `Spell out "note" ("${m[1].toLowerCase()} note 12").`);
+        const n = m[5] ? +m[5] : null, isNote = m[4] && /^(notes?|nn?\.)/.test(m[4]);
+        if (isNote && n != null && note.num != null) {
+          if (/^s/i.test(m[1]) && n >= note.num) add(s, s + m[0].length, `"supra" points back, but note ${n} is not before note ${note.num}.`);
+          if (/^i/i.test(m[1]) && n <= note.num) add(s, s + m[0].length, `"infra" points forward, but note ${n} is not after note ${note.num}.`);
+        }
+        const c = clauseAt(ctx.info, s), clause = t.slice(c.p, s);
+        if (/^s/i.test(m[1]) && / v\. /.test(clause)) add(s, e, 'Cases take a short form ("Terry, 392 U.S. at 21"), not "supra".');
+        else if (/^s/i.test(m[1]) && /U\.S\.C\.|C\.F\.R\.|§/.test(clause)) add(s, e, 'Statutes and regulations aren\'t cited with "supra".');
+      }
+    }
+  },
+  {
+    id: 'signal-form', name: 'Signal capitalization and commas', conf: 'High',
+    about: 'A signal that opens a citation sentence is capitalized; one after a semicolon is lowercase. Only "e.g." takes a comma ("See, e.g.,").',
+    run(note, ctx, add) {
+      for (const g of ctx.info.signals) {
+        const first = g.raw[0];
+        if (g.type === 'semi' && /[A-Z]/.test(first)) add(g.s, g.e, 'After a semicolon, the signal is lowercase.');
+        if (g.type !== 'semi' && /[a-z]/.test(first)) add(g.s, g.e, 'A signal that starts a citation sentence is capitalized.');
+        const low = g.raw.toLowerCase();
+        if (/e\.g\./.test(low)) {
+          if (/^see e\.g\./.test(low)) add(g.s, g.e, 'Write "See, e.g.," with a comma after "See".');
+          if (!/e\.g\.,$/.test(low)) add(g.s, g.e, '"e.g." is followed by a comma.');
+        } else if (g.comma) add(g.s, g.e, 'No comma after this signal.');
+      }
+    }
+  },
+  {
+    id: 'signal-order', name: 'Signal order within a citation sentence', conf: 'Medium',
+    about: 'In one citation sentence, signals run: no signal, e.g., accord, see, see also, cf. Then compare; then contra, but see, but cf.; then see generally. Signals of different kinds go in separate sentences.',
+    run(note, ctx, add) {
+      let last = null;
+      for (const g of ctx.info.signals) {
+        const low = g.raw.toLowerCase().replace(/,$/, '');
+        const r = (SIGNALS.find(([k]) => low === k || low === k.replace(/,$/, '')) || [, 0])[1];
+        if (g.type !== 'semi') { last = { r, raw: g.raw }; continue; }
+        if (last && CAT(r) !== CAT(last.r)) add(g.s, g.e, `"${g.raw.trim()}" is a ${CAT(r)} signal and "${last.raw.trim()}" is a ${CAT(last.r)} signal. Different kinds usually go in separate citation sentences.`);
+        else if (last && r < last.r) add(g.s, g.e, `"${g.raw.trim()}" usually comes before "${last.raw.trim()}" in a citation sentence.`);
+        last = { r, raw: g.raw };
+      }
+    }
+  },
+  {
+    id: 'pin-form', name: 'Pin cite form', conf: 'High',
+    about: 'In a full case cite the pin follows the first page after a comma, with no "at", "p." or "pp."; ranges drop repeated digits but keep the last two (247\u201350); the pin can\'t come before the first page.',
+    run(note, ctx, add) {
+      for (const f of ctx.info.full) {
+        if (!f.pin) continue;
+        if (/,\s*at\s/.test(f.pin)) add(f.pinS, f.e, 'In a full cite, the pin cite has no "at" (that is for short forms).');
+        if (/pp?\./.test(f.pin)) add(f.pinS, f.e, 'Pin cites don\'t use "p." or "pp.".');
+        let m; const re = /(\d+)\s*[\u2013\u2014-]\s*(\d+)/g;
+        while ((m = re.exec(f.pin))) {
+          const a = m[1], b = m[2];
+          if (b.length === a.length && a.length > 2 && a.slice(0, -2) === b.slice(0, -2)) add(f.pinS + m.index, f.pinS + m.index + m[0].length, `In a range, drop the repeated digits and keep the last two: ${a}\u2013${b.slice(-2)}.`);
+        }
+        const firstPin = +(f.pin.match(/\d+/) || [0])[0];
+        if (firstPin && firstPin < f.page) add(f.pinS, f.e, `The pin cite (${firstPin}) comes before the case's first page (${f.page}).`);
+      }
+      for (const sh of ctx.info.short) {
+        const src = ctx.findFull(sh);
+        const p = parseInt(sh.pin.replace('*', ''), 10);
+        if (src && p && p < src.page) add(sh.s, sh.e, `The pin cite (${p}) comes before the first page (${src.page}) of the full cite in note ${src.n}.`);
+      }
+    }
+  },
+  {
+    id: 'pin-missing', name: 'Missing pin cite', conf: 'Medium',
+    about: 'Flags a full case cite with no pin page. Fine to ignore when you mean the whole case.',
+    run(note, ctx, add) {
+      for (const f of ctx.info.full) if (!f.pin) add(f.s, f.pinS, 'No pin cite. If you rely on a particular page, add it.');
+    }
+  },
+  {
+    id: 'date-paren', name: 'Court and year parenthetical', conf: 'High',
+    about: 'A full case cite ends in a parenthetical with the year. Federal court-of-appeals, district court and regional reporters also name the court; Supreme Court reporters give the year alone.',
+    run(note, ctx, add) {
+      for (const f of ctx.info.full) {
+        const ps = f.parens;
+        const di = ps.findIndex(p => hasYear(p.inner));
+        if (di < 0) { add(f.s, f.e, 'No year parenthetical found after this cite.'); continue; }
+        const d = ps[di];
+        if (di > 0 && ps.slice(0, di).some(p => !hasYear(p.inner))) add(ps[0].s, ps[0].e, 'This parenthetical sits before the court-and-year parenthetical. Explanatory parentheticals go after it.');
+        const inner = d.inner.trim();
+        const yearOnly = /^((Jan|Feb|Mar|Apr|May|June|July|Aug|Sept|Oct|Nov|Dec)\.?\s+\d{1,2},\s+)?\d{4}$/.test(inner);
+        if ((f.type === 'fed' || f.type === 'reg') && yearOnly) add(d.s, d.e, 'This reporter covers many courts, so the parenthetical should name the court, like "(4th Cir. 2020)".');
+        if (f.type === 'scotus' && /^(U\.S\.|S\. ?Ct\.|Sup\. Ct\.)\s/.test(inner)) add(d.s, d.e, 'For a Supreme Court reporter, the parenthetical is just the year.');
+      }
+    }
+  },
+  {
+    id: 'paren-words', name: 'Dates and courts inside parentheticals', conf: 'High',
+    about: 'Inside citation parentheticals, months are abbreviated (Jan., Feb., Sept., but May, June, July in full) and "Circuit" is "Cir."',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /\(([^()]*\b(1[6-9]|20)\d{2}\b[^()]*)\)/g;
+      while ((m = re.exec(t))) {
+        const base = m.index + 1, inner = m[1];
+        let k;
+        const mon = /\b(January|February|March|April|August|September|October|November|December|Sep\.(?!t)|Jun\.|Jul\.)/g;
+        while ((k = mon.exec(inner))) {
+          const fix = { January: 'Jan.', February: 'Feb.', March: 'Mar.', April: 'Apr.', August: 'Aug.', September: 'Sept.', October: 'Oct.', November: 'Nov.', December: 'Dec.', 'Sep.': 'Sept.', 'Jun.': 'June', 'Jul.': 'July' }[k[1]];
+          add(base + k.index, base + k.index + k[1].length, `In a citation date, write "${fix}".`);
+        }
+        const cir = /\b(\d+(?:st|nd|rd|th)|First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth|Eleventh)\s+Circuit\b/g;
+        while ((k = cir.exec(inner))) add(base + k.index, base + k.index + k[0].length, 'Abbreviate as "Cir." with a numeral, like "4th Cir."');
+      }
+    }
+  },
+  {
+    id: 'westlaw', name: 'Westlaw cites', conf: 'High',
+    about: 'A Westlaw cite has a comma before "at *", and its parenthetical gives the court and the exact date. A docket number usually comes first.',
+    run(note, ctx, add) {
+      for (const w of ctx.info.wl) {
+        if (w.at && !/^\s*,/.test(w.at)) add(w.s, w.e, 'Put a comma before "at *".');
+        const p = w.parens[0];
+        if (!p) add(w.s, w.e, 'No court-and-date parenthetical after this Westlaw cite.');
+        else if (!/(Jan|Feb|Mar|Apr|May|June|July|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},/.test(p.inner)) add(p.s, p.e, 'Unreported cases give the exact date, like "(4th Cir. Dec. 13, 2021)".');
+        const c = clauseAt(ctx.info, w.s);
+        if (!/\bNo(s)?\.\s/.test(note.t.slice(c.p, w.s))) add(w.s, w.e, 'No docket number ("No. 21-4567,") found before this Westlaw cite.');
+      }
+    }
+  },
+  {
+    id: 'short-forms', name: 'Short forms and repeated full cites', conf: 'Medium',
+    about: 'A short form like "392 U.S. at 21" needs a full cite in the same note or the five before it. A full cite repeated inside that window could be a short form. Only knows about the notes you pasted.',
+    run(note, ctx, add) {
+      for (const sh of ctx.info.short) {
+        const src = ctx.findFull(sh);
+        if (!src) add(sh.s, sh.e, 'No earlier full cite for this short form in what you pasted.');
+        else if (src.gap > 5) add(sh.s, sh.e, `The full cite is back in note ${src.n}, more than five notes earlier. Most journals want the full cite again.`);
+      }
+      for (const f of ctx.info.full) {
+        const prev = ctx.lastFullBefore(f);
+        if (prev && prev.gap <= 5) add(f.s, f.e, prev.gap === 0 ? 'Already cited in full earlier in this note, so a short form would work.' : `Already cited in full in note ${prev.n}, within the last five notes, so a short form would work.`);
+      }
+    }
+  },
+  {
+    id: 'end-period', name: 'Footnote ends with a period', conf: 'Medium',
+    about: 'Citation sentences end with a period.',
+    run(note, ctx, add) {
+      const t = note.t.replace(/\s+$/, '');
+      if (t && !/[.?!]["\u201d']?$|[.?!]\)$/.test(t)) add(t.length - 1, t.length, 'The footnote doesn\'t end with a period.');
+    }
+  },
+  {
+    id: 'typeface', name: 'Italics for Id., supra and signals', conf: 'Medium',
+    about: 'Law review footnotes italicize "Id.", "supra" and signals. Only runs when the text you pasted kept its italics.',
+    needsItalics: true,
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /(?<![\w.])(Id\.|id\.|supra|infra)/g;
+      while ((m = re.exec(t))) if (italicFrac(note, m.index, m.index + m[0].length) < 0.5) add(m.index, m.index + m[0].length, `"${m[0]}" is usually italicized.`);
+      for (const g of ctx.info.signals) {
+        const word = g.raw.replace(/,$/, '');
+        if (italicFrac(note, g.s, g.s + word.length) < 0.5) add(g.s, g.s + word.length, `The signal "${word}" is usually italicized.`);
+      }
+    }
+  }
+];
+
+// Custom rules: {id, name, find, regex:boolean, flags, message}
+function customRule(c) {
+  let re;
+  try { re = c.regex ? new RegExp(c.find, 'g' + (c.ci ? 'i' : '')) : new RegExp(esc(c.find), 'g' + (c.ci ? 'i' : '')); } catch (e) { re = null; }
+  return {
+    id: c.id, name: c.name || c.find, conf: 'Yours', about: c.message, custom: true, bad: !re,
+    run(note, ctx, add) {
+      if (!re || !c.find) return; re.lastIndex = 0; let m, guard = 0;
+      while ((m = re.exec(note.t)) && guard++ < 200) { if (!m[0]) { re.lastIndex++; continue; } add(m.index, m.index + m[0].length, c.message || `Matches your rule "${c.name}".`); }
+    }
+  };
+}
+
+function check(notes, opts = {}) {
+  const off = opts.off || {};
+  const rules = RULES.concat((opts.custom || []).map(customRule)).filter(r => !off[r.id]);
+  const hasItalics = notes.some(n => n.it.some(Boolean));
+  const infos = prepare(notes);
+  const fullIndex = []; // {n, idx, key, vk, page, s}
+  infos.forEach((info, idx) => info.full.forEach(f => fullIndex.push({ n: notes[idx].num, idx, s: f.s, vk: `${f.vol} ${f.rep}`, key: `${f.vol} ${f.rep} ${f.page}`, page: f.page })));
+  return notes.map((note, idx) => {
+    const info = infos[idx];
+    const issues = [];
+    const ctx = {
+      info, idx, prev: infos[idx - 1], prevNum: notes[idx - 1] && notes[idx - 1].num,
+      findFull(sh) {
+        const vk = `${sh.vol} ${sh.rep}`;
+        const c = fullIndex.filter(x => x.vk === vk && (x.idx < idx || (x.idx === idx && x.s < sh.s)));
+        if (!c.length) return null;
+        const p = +sh.pin.replace('*', '');
+        const best = c.filter(x => x.page <= p).sort((a, b) => b.page - a.page || b.idx - a.idx)[0] || c[c.length - 1];
+        const latest = c.filter(x => x.page === best.page).pop();
+        return { n: latest.n, page: latest.page, gap: idx - latest.idx };
+      },
+      lastFullBefore(f) {
+        const key = `${f.vol} ${f.rep} ${f.page}`;
+        const c = fullIndex.filter(x => x.key === key && (x.idx < idx || (x.idx === idx && x.s < f.s)));
+        if (!c.length) return null; const l = c[c.length - 1]; return { n: l.n, gap: idx - l.idx };
+      }
+    };
+    for (const r of rules) {
+      if (r.needsItalics && !hasItalics) continue;
+      try {
+        r.run(note, ctx, (s, e, msg) => {
+          s = Math.max(0, s); e = Math.min(note.t.length, Math.max(e, s + 1));
+          if (!issues.some(x => x.rule === r.id && x.s === s && x.msg === msg)) issues.push({ s, e, msg, rule: r.id, name: r.name, conf: r.conf });
+        });
+      } catch (err) { /* a broken rule never stops the others */ }
+    }
+    issues.sort((a, b) => a.s - b.s);
+    return { ...note, issues };
+  });
+}
+
+// Split paragraphs ({t, it}) into numbered footnotes.
+const CODE_START = new RegExp(`^(?:${REP}|U\\.S\\.C\\.|C\\.F\\.R\\.|WL\\b|Stat\\.|Cong\\.|L\\. Rev\\.)`);
+function splitNotes(paras) {
+  const marked = paras.map(p => {
+    const m = /^(\d{1,4})(?:([.)\t])\s*|\s+)/.exec(p.t);
+    return m ? { n: +m[1], len: m[0].length, strong: !!m[2], rest: p.t.slice(m[0].length) } : null;
+  });
+  let expected = null, acceptedAny = false; const notes = [];
+  const anyStrong = marked.some(x => x && x.strong);
+  paras.forEach((p, i) => {
+    const mk = marked[i];
+    let accept = false;
+    if (mk) {
+      if (mk.strong) accept = true;
+      else if (!anyStrong && !CODE_START.test(mk.rest) && (expected === null || mk.n === expected)) accept = true;
+    }
+    if (accept) { notes.push({ num: mk.n, t: p.t.slice(mk.len), it: p.it.slice(mk.len) }); expected = mk.n + 1; acceptedAny = true; }
+    else if (notes.length && acceptedAny) { const l = notes[notes.length - 1]; l.t += ' ' + p.t; l.it = l.it.concat([false], p.it); }
+    else notes.push({ num: notes.length ? (notes[notes.length - 1].num || notes.length) + 1 : 1, t: p.t, it: p.it });
+  });
+  return notes;
+}
+
+if (typeof module !== 'undefined') module.exports = { check, splitNotes, RULES };
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const ed = $('ed');
+const escH = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state = { off: {}, custom: [], showClean: false };
+try { Object.assign(state, JSON.parse(localStorage.getItem('fc.state') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('fc.state', JSON.stringify({ off: state.off, custom: state.custom, showClean: state.showClean })); } catch (e) {} };
+
+// Walk pasted HTML or the editor into paragraphs of runs {t, it, sup}
+function toParas(root) {
+  const paras = [[]];
+  const nl = () => { if (paras[paras.length - 1].length) paras.push([]); };
+  (function walk(n, it, sup) {
+    if (n.nodeType === 3) { const v = n.nodeValue.replace(/[\r\n]+/g, ' ').replace(/\u00a0/g, ' '); if (v) paras[paras.length - 1].push({ t: v, it, sup }); return; }
+    if (n.nodeType !== 1) return;
+    const tag = n.tagName;
+    if (/^(SCRIPT|STYLE|META|HEAD|TITLE|LINK|XML)$/.test(tag)) return;
+    if (tag === 'BR') { nl(); return; }
+    const st = n.getAttribute('style') || '';
+    let it2 = it || /^(I|EM|U|CITE)$/.test(tag) || /font-style:\s*italic/i.test(st) || /text-decoration[^;]*underline/i.test(st);
+    if (/font-style:\s*normal/i.test(st)) it2 = /^(I|EM|U)$/.test(tag);
+    const sup2 = sup || tag === 'SUP' || /vertical-align:\s*super/i.test(st) || /FootnoteReference/i.test(n.className || '');
+    const block = /^(P|DIV|LI|H[1-6]|TR|BLOCKQUOTE|SECTION|ARTICLE)$/.test(tag);
+    if (block) nl();
+    for (const c of n.childNodes) walk(c, it2, sup2);
+    if (block) nl();
+  })(root, false, false);
+  return paras.filter(p => p.length).map(runs => {
+    // A superscript number at the start (Word's footnote mark) becomes "N. "
+    if (runs[0] && runs[0].sup) { const d = runs[0].t.replace(/[\[\]\s]/g, ''); if (/^\d+$/.test(d)) runs[0] = { t: d + '. ', it: false }; }
+    return runs;
+  }).filter(runs => runs.some(r => r.t.trim()));
+}
+function runsToHTML(paras) {
+  return paras.map(runs => '<div>' + runs.map(r => r.it ? '<i>' + escH(r.t) + '</i>' : escH(r.t)).join('') + '</div>').join('');
+}
+function runsToNotes(paras) {
+  const flat = paras.map(runs => {
+    let t = '', it = [];
+    for (const r of runs) { t += r.t; for (const ch of r.t) it.push(r.it); }
+    const lead = t.length - t.trimStart().length;
+    t = t.slice(lead); it = it.slice(lead);
+    // collapse doubled spaces but keep italic positions in step
+    let t2 = '', it2 = [];
+    for (let i = 0; i < t.length; i++) { if (t[i] === ' ' && t2.endsWith(' ')) continue; t2 += t[i]; it2.push(it[i]); }
+    return { t: t2.trimEnd(), it: it2.slice(0, t2.trimEnd().length) };
+  });
+  return splitNotes(flat);
+}
+
+ed.addEventListener('paste', e => {
+  e.preventDefault();
+  const html = e.clipboardData.getData('text/html');
+  const text = e.clipboardData.getData('text/plain');
+  let out;
+  if (html) { const doc = new DOMParser().parseFromString(html, 'text/html'); out = runsToHTML(toParas(doc.body)); }
+  else out = text.split(/\r?\n/).filter(l => l.trim()).map(l => '<div>' + escH(l) + '</div>').join('');
+  if (!document.execCommand('insertHTML', false, out)) { ed.insertAdjacentHTML('beforeend', out); }
+  queue();
+});
+
+function render() {
+  const empty = !ed.textContent.trim();
+  if (empty) ed.setAttribute('data-empty', ''); else ed.removeAttribute('data-empty');
+  const paras = toParas(ed);
+  const notes = runsToNotes(paras);
+  const hasItalics = notes.some(n => n.it.some(Boolean));
+  $('fmt').innerHTML = empty ? '' : hasItalics ? 'Italics came through, so the typeface checks are on.' : '<span class="warn" style="display:block">No italics came through, so typeface checks are off. Paste straight from Word to keep them.</span>';
+  const res = check(notes, { off: state.off, custom: state.custom });
+  lastRes = res;
+  const all = res.flatMap(n => n.issues);
+  const cnt = c => all.filter(i => i.conf === c).length;
+  $('stats').innerHTML = [['', res.length, res.length === 1 ? 'footnote' : 'footnotes'], ['h', cnt('High'), 'high confidence'], ['', cnt('Medium'), 'medium confidence'], ['', cnt('Yours'), 'your rules']]
+    .map(([c, n, l]) => `<div class="${c}"><b>${n}</b><span>${l}</span></div>`).join('');
+  if (empty) { $('out').innerHTML = '<p class="clean">Paste footnotes on the left, or load the samples to see how it works.</p>'; return; }
+  const html = res.map(n => {
+    if (!n.issues.length && !state.showClean) return '';
+    return `<article class="fn"><div class="num">${n.num ?? ''}</div><div class="txt">${markUp(n)}</div>` +
+      (n.issues.length ? `<ol class="iss">${n.issues.map((i, k) => `<li data-n="${n.num}" data-k="${k + 1}"><span class="k">${k + 1}</span><div><div>Possible issue: ${escH(i.msg)}</div><div class="meta"><span class="tag ${lv(i.conf)}">${i.conf === 'Yours' ? 'Your rule' : i.conf + ' confidence'}</span><span>${escH(i.name)}</span><button type="button" data-off="${escH(i.rule)}">Turn off this check</button></div></div></li>`).join('')}</ol>` : '') + '</article>';
+  }).join('');
+  $('out').innerHTML = html || '<p class="clean">Nothing flagged. That means none of these checks fired, not that the footnotes are right.</p>';
+}
+const lv = c => c === 'High' ? 'H' : c === 'Yours' ? 'Y' : 'M';
+const rank = { H: 3, Y: 2, M: 1 };
+function markUp(n) {
+  const t = n.t, pts = new Set([0, t.length]);
+  n.issues.forEach(i => { pts.add(i.s); pts.add(i.e); });
+  for (let i = 1; i < t.length; i++) if (n.it[i] !== n.it[i - 1]) pts.add(i);
+  const p = [...pts].sort((a, b) => a - b);
+  let h = '';
+  for (let x = 0; x < p.length - 1; x++) {
+    const a = p[x], b = p[x + 1];
+    const cov = n.issues.map((i, k) => (i.s < b && i.e > a) ? k + 1 : 0).filter(Boolean);
+    let seg = escH(t.slice(a, b));
+    if (n.it[a]) seg = '<i>' + seg + '</i>';
+    if (cov.length) {
+      const top = cov.map(k => lv(n.issues[k - 1].conf)).sort((u, v) => rank[v] - rank[u])[0];
+      seg = `<mark class="${top}" data-i="${cov.join(' ')}">${seg}</mark>`;
+    }
+    const ends = n.issues.map((i, k) => i.e === b ? k + 1 : 0).filter(Boolean);
+    h += seg + (ends.length ? `<sup class="b">${ends.join(',')}</sup>` : '');
+  }
+  return h;
+}
+let lastRes = [];
+let timer;
+function queue() { clearTimeout(timer); timer = setTimeout(() => { render(); snap(); }, 350); }
+ed.addEventListener('input', queue);
+$('run').addEventListener('click', render);
+$('clear').addEventListener('click', () => { ed.innerHTML = ''; render(); snap(); ed.focus(); });
+$('showClean').addEventListener('change', e => { state.showClean = e.target.checked; save(); render(); });
+
+$('out').addEventListener('click', e => {
+  const off = e.target.closest('button[data-off]');
+  if (off) { state.off[off.dataset.off] = true; save(); drawRules(); render(); return; }
+  const li = e.target.closest('li[data-k]');
+  if (!li) return;
+  const art = li.closest('article');
+  art.querySelectorAll('mark.flash').forEach(m => m.classList.remove('flash'));
+  art.querySelectorAll(`mark[data-i~="${li.dataset.k}"]`).forEach(m => m.classList.add('flash'));
+});
+
+function drawRules() {
+  $('ruleList').innerHTML = RULES.map(r => `<div class="rule"><input type="checkbox" id="r-${r.id}" data-rule="${r.id}" ${state.off[r.id] ? '' : 'checked'}><div><label for="r-${r.id}">${escH(r.name)}</label> <span class="tag ${lv(r.conf)}">${r.conf}</span><p>${escH(r.about)}</p></div></div>`).join('');
+  $('customList').innerHTML = state.custom.length ? '<h2 style="margin-top:18px">Your rules</h2>' + state.custom.map((c, k) => {
+    const bad = c.regex && (() => { try { new RegExp(c.find); return false; } catch (e) { return true; } })();
+    return `<div class="rule"><input type="checkbox" id="c-${k}" data-rule="${escH(c.id)}" ${state.off[c.id] ? '' : 'checked'}><div><label for="c-${k}">${escH(c.name || c.find)}</label> <span class="tag Y">Yours</span><p>Flags ${c.regex ? 'the pattern' : ''} “${escH(c.find)}”${c.ci ? ', ignoring capitals' : ''}. Says: ${escH(c.message || '(no message)')}${bad ? ' <b>This pattern has a syntax problem, so it never fires.</b>' : ''}</p><div class="row"><button type="button" data-del="${k}">Delete</button></div></div></div>`;
+  }).join('') : '';
+}
+$('rules').addEventListener('change', e => {
+  const r = e.target.dataset.rule; if (!r) return;
+  if (e.target.checked) delete state.off[r]; else state.off[r] = true;
+  save(); render();
+});
+$('rules').addEventListener('click', e => {
+  const d = e.target.closest('button[data-del]'); if (!d) return;
+  state.custom.splice(+d.dataset.del, 1); save(); drawRules(); render();
+});
+$('addForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const c = { id: 'u' + Date.now().toString(36), name: $('rName').value.trim(), find: $('rFind').value, regex: $('rRegex').checked, ci: $('rCase').checked, message: $('rMsg').value.trim() };
+  if (!c.find) return;
+  if (c.regex) { try { new RegExp(c.find); } catch (err) { $('ruleMsg').textContent = 'That pattern has a syntax problem: ' + err.message; return; } }
+  state.custom.push(c); save();
+  for (const id of ['rName', 'rFind', 'rMsg']) $(id).value = '';
+  $('rRegex').checked = $('rCase').checked = false;
+  $('ruleMsg').textContent = 'Added. It runs on the footnotes above right away.';
+  drawRules(); render();
+});
+$('copyRules').addEventListener('click', () => {
+  const data = JSON.stringify({ customRules: state.custom, checksTurnedOff: Object.keys(state.off) }, null, 2);
+  navigator.clipboard.writeText(data).then(() => { $('ruleMsg').textContent = 'Copied. Paste it to Claude to build these in.'; }, () => { $('ruleMsg').textContent = 'Copy was blocked here. Select the text below instead.'; $('customList').insertAdjacentHTML('beforeend', '<pre>' + escH(data) + '</pre>'); });
+});
+
+const SAMPLE = [
+  '1. <i>See</i> Terry v. Ohio, 392 U.S. 1, 21 (1968).',
+  '2. <i>Id.</i> at 22.',
+  '3. United States v. Lowers, 98 F.4th 255, 259–60 (4th Cir. 2024) (holding that a hash match alone did not need a warrant).',
+  '4. <i>See id.</i> at 261; <i>see also</i> Rodriguez v. United States, 575 U.S. 348, 354 (2015).',
+  '5. 42 U.S.C. § 1983 (2018).',
+  '6. <i>See, e.g.</i>, State v. Smith, 380 N.C. 1, 5 (2022); <i>cf.</i> Doe v. Roe, 123 F. Supp. 3d 45, 50 (M.D.N.C. 2015).',
+  '7. Jones v. Smith, No. 21-4567, 2021 WL 5882035, at *2 (4th Cir. Dec. 13, 2021).',
+  '8. see Rodriguez vs. United States, 575 U.S. 348, at 356 (2015)',
+  '9. <i>Id</i>., at 357.',
+  '10. <i>See Id.</i> at 358; <i>See also,</i> Doe v. Roe, 123 F. 3d 45, 47-49 (1999).',
+  '11. 18 U.S.C. §921, 922 (2018).',
+  '12. Smith, <i>supra</i>, at 3.',
+  '13. Jones v. Smith, 2021 WL 5882035 at *3 (4th Circuit December 13, 2021).',
+  '14. Carpenter v. United States, 585 U.S. 296, 310 (holding that cell-site records need a warrant) (2018).'
+].map(s => '<div>' + s + '</div>').join('');
+$('sample').addEventListener('click', () => { ed.innerHTML = SAMPLE; render(); snap(); });
+
+addEventListener('claude:export', e => e.detail.setRows('#results', lastRes.flatMap(n => n.issues.map(i => ({ Footnote: String(n.num ?? ''), Flagged: n.t.slice(i.s, i.e), 'Possible issue': i.msg, Check: i.name, Confidence: i.conf })))));
+
+function snap() { window.claude?.hot?.snapshot?.(() => ({ html: ed.innerHTML })); }
+function start(d) {
+  if (d && typeof d.html === 'string') ed.innerHTML = d.html;
+  $('showClean').checked = !!state.showClean;
+  drawRules(); render(); snap();
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
