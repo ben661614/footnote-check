@@ -299,7 +299,7 @@ const RULES = [
     about: 'Citing two or more sections takes "§§". Only checks a section followed by an en dash, a comma and another number, or "and"/"to" and a number. Hyphens are left alone because many state sections contain them.',
     run(note, ctx, add) {
       const t = note.t; let m;
-      const re = /(?<!§)§\s*(\d[\w.:]*?)(\s*(?:\u2013|\u2014|,\s*|\s+(?:and|to|through)\s+))(\d[\w.:-]*)(?!\s+[A-Z])/g;
+      const re = /(?<!§)§\s*(\d[\w.:]*?)(\s*(?:\u2013|\u2014|,\s*|\s+(?:and|to|through)\s+))(\d[\w.:-]*)(?![\w.:-])(?!\s+[A-Z])/g;
       while ((m = re.exec(t))) {
         if (/,/.test(m[2]) && /^(19|20)\d\d$/.test(m[3])) continue;
         add(m.index, m.index + m[0].length, 'This looks like more than one section, which takes "§§".');
