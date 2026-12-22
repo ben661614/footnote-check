@@ -393,17 +393,12 @@ const RULES = [
   {
     id: 'pin-form', name: 'Pin cite form', conf: 'High',
     src: 'Bluebook R. 3.2; NCLR Supp. 3.2',
-    about: 'In a full case cite the pin follows the first page after a comma, with no "at", "p." or "pp."; ranges drop repeated digits but keep the last two (247\u201350); the pin can\'t come before the first page.',
+    about: 'In a full case cite the pin follows the first page after a comma, with no "at", "p." or "pp."; the pin can\'t come before the first page.',
     run(note, ctx, add) {
       for (const f of ctx.info.full) {
         if (!f.pin) continue;
         if (/,\s*at\s/.test(f.pin)) add(f.pinS, f.e, 'In a full cite, the pin cite has no "at" (that is for short forms).');
         if (/pp?\./.test(f.pin)) add(f.pinS, f.e, 'Pin cites don\'t use "p." or "pp.".');
-        let m; const re = /(\d+)\s*[\u2013\u2014-]\s*(\d+)/g;
-        while ((m = re.exec(f.pin))) {
-          const a = m[1], b = m[2];
-          if (b.length === a.length && a.length > 2 && a.slice(0, -2) === b.slice(0, -2)) add(f.pinS + m.index, f.pinS + m.index + m[0].length, `In a range, drop the repeated digits and keep the last two: ${a}\u2013${b.slice(-2)}.`);
-        }
         const firstPin = +(f.pin.match(/\d+/) || [0])[0];
         if (firstPin && firstPin < f.page) add(f.pinS, f.e, `The pin cite (${firstPin}) comes before the case's first page (${f.page}).`);
       }
@@ -553,6 +548,27 @@ const RULES = [
         if (!m[1]) add(ps, m.index + m[0].length, `A bare year suggests a superseded constitution. Name it after "Const." instead ("Const. of ${m[4]}, ..."), unless this is an amendment's date in a different form.`);
         else if (m[2] === m[4]) add(ps, m.index + m[0].length, `The ${m[4]} parenthetical repeats the constitution's year. Keep it only for a provision adopted in a later year.`);
         else if (+m[4] < +m[2]) add(ps, m.index + m[0].length, `This provision's year (${m[4]}) is earlier than the ${m[2]} constitution, which looks off.`);
+      }
+    }
+  },
+  {
+    id: 'page-range', name: 'Shortened page ranges', conf: 'High', src: 'Bluebook R. 3.2(a); NCLR Supp. 3.2',
+    about: 'In a page or note range, drop the leading digits the second number shares with the first, but always keep at least the last two (940–49, 1001–12, 1499–500; 99–101 stays as is). Only looks at ranges after a first page, "at", "note" or "n."; skips sections, chapters, docket numbers and years.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /(\d{1,5}),?\s(\d{2,6})\s*([\u2013\u2014-])\s*(\d{2,6})(?![\d\u2013-])|\b(at|notes?|nn?\.|pp?\.)\s*(\d{2,6})\s*([\u2013\u2014-])\s*(\d{2,6})(?![\d\u2013-])/g;
+      while ((m = re.exec(t))) {
+        const a = m[2] || m[6], b = m[4] || m[8];
+        if (m[1] && /(§§?|¶|sec\.|ch\.|No\.|Nos\.|Pub\. L\.|art\.|cl\.)\s*[\w.]*,?\s*$/.test(t.slice(Math.max(0, m.index - 20), m.index))) continue;
+        if (m[1] && !/^\d+$/.test(m[1])) continue;
+        if (/^(1[6-9]|20)\d\d$/.test(a) && /^(1[6-9]|20)\d\d$/.test(b)) continue;
+        if (b.length !== a.length || +b <= +a) continue;
+        let k = 0; while (k < a.length && a[k] === b[k]) k++;
+        const short = b.slice(Math.min(k, b.length - 2));
+        if (short.length < b.length) {
+          const s0 = m.index + m[0].indexOf(a, m[1] ? m[1].length : 0);
+          add(s0, m.index + m[0].length, `Shorten this range to ${a}\u2013${short}: drop the repeated digits but keep the last two.`);
+        }
       }
     }
   },
