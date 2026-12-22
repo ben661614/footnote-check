@@ -400,6 +400,7 @@ const RULES = [
     src: 'Bluebook R. 3.2; NCLR Supp. 3.2',
     about: 'In a full case cite the pin follows the first page after a comma, with no "at", "p." or "pp."; the pin can\'t come before the first page.',
     run(note, ctx, add) {
+      { const re = /(?<![Ii]d\.\s)\bat\s+pp?\.\s*\d/g; let m; while ((m = re.exec(note.t))) add(m.index, m.index + m[0].length - 1, 'Pin cites don\'t use "p." or "pp.".'); }
       for (const f of ctx.info.full) {
         if (!f.pin) continue;
         if (/,\s*at\s/.test(f.pin)) add(f.pinS, f.e, 'In a full cite, the pin cite has no "at" (that is for short forms).');
@@ -518,6 +519,11 @@ const RULES = [
       const t = note.t; let m;
       const re = /(?<![\w.])(Id\.|id\.|supra|infra)/g;
       while ((m = re.exec(t))) if (italicFrac(note, m.index, m.index + m[0].length) < 0.5) add(m.index, m.index + m[0].length, `"${m[0]}" is usually italicized.`);
+      for (const sh of ctx.info.short) {
+        if (!sh.top) continue;
+        const c = clauseAt(ctx.info, sh.s); const seg = t.slice(c.content, sh.s).replace(/,\s*$/, '');
+        if (seg && seg.length <= 50 && !/\d|[;()]/.test(seg) && /^[A-Z]/.test(seg) && italicFrac(note, c.content, c.content + seg.length) < 0.5) add(c.content, c.content + seg.length, `In a short form, the case name "${seg}" is italic.`);
+      }
       for (const g of ctx.info.signals) {
         const word = g.raw.replace(/,$/, '');
         const cl = clauseAt(ctx.info, g.s); if (/\s+for\s+[a-z]/.test(t.slice(g.e, cl.end)) && /^\s*(supra|infra)\b/.test(t.slice(g.e))) continue;
@@ -578,6 +584,35 @@ const RULES = [
           const s0 = m.index + m[0].indexOf(a, m[1] ? m[1].length : 0);
           add(s0, m.index + m[0].length, `Shorten this range to ${a}\u2013${short}: drop the repeated digits but keep the last two.`);
         }
+      }
+    }
+  },
+  {
+    id: 'case-party-us', name: '"United States" as a party', conf: 'High', src: 'Bluebook R. 10.2.2',
+    about: 'When the United States is a party, the case name spells it out ("Green v. United States"), even in a citation sentence.',
+    run(note, ctx, add) {
+      const re = /(\bv\.\s+U\.\s?S\.(?=,|\s+[A-Z(]|$)|(?:^|[\s;~])U\.\s?S\.(?=\s+v\.))/g; let m;
+      while ((m = re.exec(note.t))) { const k = m.index + m[0].search(/U/); add(k, k + (m[0].length - m[0].search(/U/)), 'Spell out "United States" when it is a party.'); }
+    }
+  },
+  {
+    id: 'signal-no-source', name: 'Signal with no source after it', conf: 'High', src: 'Bluebook R. 1.2',
+    about: 'A signal has to introduce an authority. Catches a signal followed straight by a period, a semicolon, or a pin cite ("But cf. at 150"), which usually means "id." or a short form dropped out.',
+    run(note, ctx, add) {
+      const re = /(?:^|[.;]\s+|\)\s+)((?:But |but )?(?:See|see|Cf\.|cf\.)(?: also| generally)?(?:,\s*e\.g\.,?)?|Accord|accord|Contra|contra|E\.g\.,?)\s*(?=[.;](?:\s|$)|at\s+\d)/g; let m;
+      while ((m = re.exec(note.t))) { const k = m.index + m[0].indexOf(m[1]); add(k, k + m[1].length, `"${m[1].trim()}" isn't followed by a source. Did "id." or a short form drop out?`); }
+    }
+  },
+  {
+    id: 'comma-between-cites', name: 'Comma where a semicolon should separate authorities', conf: 'Medium', src: 'Bluebook R. 1.4; NCLR Supp. 1.4',
+    about: 'Authorities in one citation sentence are separated by semicolons. Flags a comma right after a finished cite when a new case cite follows.',
+    run(note, ctx, add) {
+      const t = note.t, d = ctx.info.depth;
+      const re = new RegExp(`((?:\\bnote \\d+(?:, at \\d[\\d\u2013-]*)?)|\\d|\\))(,)\\s+(?=[A-Z][\\w.'\u2019&-]*(?: [A-Z][\\w.'\u2019&-]*){0,5}, \\d+ (?:${REP}) (?:at )?\\d)`, 'g'); let m;
+      while ((m = re.exec(t))) {
+        const k = m.index + m[1].length; if (d[k] > 0) continue;
+        if (/\b(aff['\u2019]d|rev['\u2019]d|cert\.|abrogated|overruled|vacated|with|quoting|citing)\b/.test(t.slice(k, k + 40))) continue;
+        add(k, k + 1, 'This comma separates two authorities. Use a semicolon.');
       }
     }
   },
@@ -701,6 +736,7 @@ const RULES = [
         const after = t.slice(e);
         const webOrNews = target && (/https?:\/\//.test(target.t) || /\bat \d{1,2}:\d{2}\b|Spotify|YouTube|Apple Podcasts|podcast/i.test(target.t) || /\((?:Jan|Feb|Mar|Apr|May|June|July|Aug|Sep|Sept|Oct|Nov|Dec)\.? \d{1,2}, \d{4}/.test(target.t));
         if (!/^\s*,\s*(at\s|¶|§|para|n\.)/.test(after) && !/^\s*(\[|\()/.test(after) && !webOrNews) add(s, e, 'NCLR gives a supra cite a pin cite, even if it repeats the original one (newspapers and other unpaginated sources are the exception).');
+        if (target && words.length) { const w = words[words.length - 1]; if (new RegExp(`(\\b${w}\\b[^,;()]{0,60} v\\.|\\bv\\. [^,;()]{0,60}\\b${w}\\b)[^;]{0,80}?\\d+ (?:${REP}) \\d`).test(target.t)) add(s, e, `Note ${m[1]} cites "${w}" as a case. Cases take a short form, not supra.`); }
         if (target && words.length && !words.some(w => target.t.toLowerCase().includes(w.toLowerCase()))) add(s, e, `Note ${m[1]} doesn't mention "${words[words.length - 1]}". A supra cite points to the note with the source's first full cite.`);
       }
     }
