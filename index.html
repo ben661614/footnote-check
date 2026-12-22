@@ -542,6 +542,20 @@ const RULES = [
       }
     }
   },
+  {
+    id: 'const-date', name: 'Dates in constitution cites', conf: 'Medium', src: 'Bluebook R. 11',
+    about: 'A current constitution takes no date. A superseded one is named by its year right after "Const." ("N.C. Const. of 1868, art. I, § 1"), and a year in parentheses only appears when the cited provision was adopted later than that constitution.',
+    run(note, ctx, add) {
+      const t = note.t; let m;
+      const re = /\bConst\.(\s+of\s+(\d{4}))?((?:,?\s+(?:pmbl\.|preamble|art\.|amend\.|§§?|¶|cl\.|sched\.|ch\.|pt\.)\s*[\w.\u2013-]*)+)\s*\((\d{4})\)/gi;
+      while ((m = re.exec(t))) {
+        const ps = m.index + m[0].lastIndexOf('(');
+        if (!m[1]) add(ps, m.index + m[0].length, `A bare year suggests a superseded constitution. Name it after "Const." instead ("Const. of ${m[4]}, ..."), unless this is an amendment's date in a different form.`);
+        else if (m[2] === m[4]) add(ps, m.index + m[0].length, `The ${m[4]} parenthetical repeats the constitution's year. Keep it only for a provision adopted in a later year.`);
+        else if (+m[4] < +m[2]) add(ps, m.index + m[0].length, `This provision's year (${m[4]}) is earlier than the ${m[2]} constitution, which looks off.`);
+      }
+    }
+  },
   // ---------- NCLR house rules and other checks added Dec 2026 ----------
   {
     id: 'nclr-paren-needed', name: 'Signals that need an explanatory parenthetical', conf: 'Medium', nclr: true, src: 'NCLR Supp. 1.5',
