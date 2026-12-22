@@ -533,7 +533,7 @@ const RULES = [
         if (!body.trim() || /^(supra|infra)\b/.test(body)) continue;
         const ps = topParens(t, c.content, c.end);
         if (ps.some(p => p.cls === 12 || p.cls === 13)) continue;
-        add(c.p, Math.min(c.end, c.content + 40), `"${c.sig}" needs an explanatory parenthetical under NCLR policy, and none was found for this source.`);
+        add(c.p, c.signal ? c.content : Math.min(c.end, c.p + (body.indexOf(',') > 0 ? body.indexOf(',') : 20)), `"${c.sig}" needs an explanatory parenthetical under NCLR policy, and none was found for this source.`);
       }
     }
   },
